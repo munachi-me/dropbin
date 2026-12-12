@@ -31,7 +31,7 @@ export default async function AdminCollectionsPage({
         description="Every collection on the platform. Admin actions work independently of guest management-link expiry."
       />
 
-      <form method="get" action="/admin/collections" className="card flex flex-col gap-3 p-4 sm:flex-row sm:items-end">
+      <form method="get" action="/admin/collections" className="border flex flex-col gap-3 p-4 sm:flex-row sm:items-end">
         <div className="flex-1 space-y-1.5">
           <label htmlFor="q" className="label">
             Search
@@ -50,7 +50,7 @@ export default async function AdminCollectionsPage({
         </button>
       </form>
 
-      <section className="card overflow-hidden">
+      <section className="border overflow-hidden">
         <div className="flex items-center justify-between border-b px-4 py-3">
           <div>
             <h2 className="text-sm font-semibold">Global collection list</h2>

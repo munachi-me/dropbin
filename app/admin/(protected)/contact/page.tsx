@@ -19,7 +19,7 @@ export default async function AdminContactPage({ searchParams }: { searchParams:
         title="Contact messages"
         description="Messages submitted through the public contact form. Never send passwords or private links through this form."
       />
-      <section className="card overflow-hidden">
+      <section className="border overflow-hidden">
         <div className="flex items-center justify-between border-b px-4 py-3">
           <div>
             <h2 className="text-sm font-semibold">Inbox</h2>

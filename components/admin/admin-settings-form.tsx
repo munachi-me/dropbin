@@ -54,13 +54,13 @@ export function AdminSettingsForm({
   return (
     <form onSubmit={submit} className="space-y-5">
       {error ? (
-        <div role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
+        <div role="alert" className="flex items-start gap-2 rounded-[3px] border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
           <AlertCircle className="mt-0.5 size-4 shrink-0" />
           {error}
         </div>
       ) : null}
 
-      <section className="card p-5">
+      <section className="border p-5">
         <h2 className="text-sm font-semibold">Management links</h2>
         <p className="mt-1 text-xs text-muted-foreground">
           Management links expire independently of the public download link. Existing links keep the expiry they were created with.
@@ -99,7 +99,7 @@ export function AdminSettingsForm({
         </div>
       </section>
 
-      <section className="card p-5">
+      <section className="border p-5">
         <h2 className="text-sm font-semibold">Upload safety</h2>
         <div className="mt-4 space-y-1.5">
           <label htmlFor="blocked-extensions" className="label">Blocked file extensions</label>
@@ -116,7 +116,7 @@ export function AdminSettingsForm({
         </div>
       </section>
 
-      <section className="card p-5">
+      <section className="border p-5">
         <h2 className="text-sm font-semibold">Contact address</h2>
         <div className="mt-4 space-y-1.5">
           <label htmlFor="contact-email" className="label">Public contact email</label>

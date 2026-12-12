@@ -1,32 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import {
-  AlertCircle,
-  Code2,
-  Download,
-  File as FileIcon,
-  FileArchive,
-  FileText,
-  Image as ImageIcon,
-  Loader2,
-  Lock,
-  Music,
-  Package,
-  Video,
-} from "lucide-react";
-import { fileKind, formatBytes } from "@/lib/utils";
+import { AlertCircle, Download, Loader2, Lock, Package } from "lucide-react";
+import { formatBytes } from "@/lib/utils";
 import type { PublicShareFile } from "@/lib/types";
 
-function iconFor(name: string, mime: string) {
-  const kind = fileKind(name, mime);
-  if (kind === "image") return ImageIcon;
-  if (kind === "video") return Video;
-  if (kind === "audio") return Music;
-  if (kind === "pdf" || kind === "document") return FileText;
-  if (kind === "archive") return FileArchive;
-  if (kind === "code") return Code2;
-  return FileIcon;
+function extensionLabel(name: string): string {
+  const parts = name.split(".");
+  return (parts.length > 1 ? parts.pop()! : "file").slice(0, 4).toUpperCase();
 }
 
 export function DownloadPanel({
@@ -93,11 +74,11 @@ export function DownloadPanel({
   const totalBytes = files.reduce((sum, file) => sum + file.size, 0);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {hasPassword ? (
-        <div className="space-y-1.5">
+        <div className="space-y-1.5 border-b pb-5">
           <label htmlFor="download-password" className="label flex items-center gap-2">
-            <Lock className="size-4 text-muted-foreground" />
+            <Lock className="size-3.5 text-muted-foreground" />
             Password
           </label>
           <input
@@ -116,11 +97,12 @@ export function DownloadPanel({
               }
             }}
           />
+          <p className="hint">Failed attempts do not count as downloads.</p>
         </div>
       ) : null}
 
       {error ? (
-        <div role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+        <div role="alert" className="flex items-start gap-2 border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
           <AlertCircle className="mt-0.5 size-4 shrink-0" />
           {error}
         </div>
@@ -129,7 +111,7 @@ export function DownloadPanel({
       {kind === "file" ? (
         <button
           type="button"
-          className="btn btn-primary w-full sm:w-auto"
+          className="btn btn-primary"
           onClick={() => void download(`/api/s/${token}/download`, "file")}
           disabled={pending !== null || files.length === 0}
         >
@@ -138,9 +120,9 @@ export function DownloadPanel({
         </button>
       ) : (
         <>
-          <div className="flex flex-col gap-3 rounded-xl border bg-muted/30 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-3 border-b pb-5 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <p className="flex items-center gap-2 text-sm font-medium">
+              <p className="flex items-center gap-2 text-sm font-semibold">
                 <Package className="size-4 text-primary" />
                 Download the complete collection
               </p>
@@ -159,17 +141,18 @@ export function DownloadPanel({
             </button>
           </div>
 
-          <ul className="divide-y overflow-hidden rounded-xl border bg-card">
-            {files.map((file) => {
-              const Icon = iconFor(file.name, file.mimeType);
-              return (
-                <li key={file.id} className="flex items-center gap-3 px-4 py-3">
-                  <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
-                    <Icon className="size-4" />
-                  </span>
+          <div>
+            <div className="flex items-center justify-between border-b pb-2">
+              <p className="eyebrow">Files</p>
+              <p className="mono text-[10px] text-muted-foreground">{files.length}</p>
+            </div>
+            <ul className="divide-y">
+              {files.map((file) => (
+                <li key={file.id} className="flex items-center gap-3 py-3">
+                  <span className="file-glyph mono text-[9px]">{extensionLabel(file.name)}</span>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">{file.name}</p>
-                    <p className="mt-0.5 text-xs text-muted-foreground">
+                    <p className="mt-0.5 text-[11px] text-muted-foreground">
                       {formatBytes(file.size)} · {file.mimeType}
                     </p>
                   </div>
@@ -184,9 +167,9 @@ export function DownloadPanel({
                     Download
                   </button>
                 </li>
-              );
-            })}
-          </ul>
+              ))}
+            </ul>
+          </div>
         </>
       )}
     </div>

@@ -6,16 +6,19 @@ export function AdminPageHeader({
   title,
   description,
   actions,
+  eyebrow = "Operations",
 }: {
   title: string;
   description?: string;
   actions?: React.ReactNode;
+  eyebrow?: string;
 }) {
   return (
-    <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+    <div className="mb-6 flex flex-col gap-4 border-b pb-5 sm:flex-row sm:items-end sm:justify-between">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-        {description ? <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{description}</p> : null}
+        <p className="eyebrow">{eyebrow}</p>
+        <h1 className="mt-2 text-2xl font-semibold tracking-[-0.04em]">{title}</h1>
+        {description ? <p className="mt-1.5 max-w-2xl text-[13px] leading-relaxed text-muted-foreground">{description}</p> : null}
       </div>
       {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
     </div>
@@ -38,28 +41,34 @@ export function StatCard({
   tone?: "default" | "warning" | "danger" | "success";
 }) {
   const content = (
-    <div className="card p-4 transition-colors hover:bg-muted/20">
+    <div
+      className={cn(
+        "kpi flex h-full flex-col justify-between py-1.5 transition-colors hover:bg-muted/20",
+        tone === "warning" && "border-warning/60",
+        tone === "danger" && "border-destructive/60",
+        tone === "success" && "border-success/60",
+      )}
+    >
       <div className="flex items-start justify-between gap-2">
-        <p className="text-xs font-medium text-muted-foreground">{label}</p>
+        <p className="eyebrow">{label}</p>
         {icon ? (
           <span
             className={cn(
-              "grid size-8 place-items-center rounded-lg",
-              tone === "warning" && "bg-warning/10 text-warning",
-              tone === "danger" && "bg-destructive/10 text-destructive",
-              tone === "success" && "bg-success/10 text-success",
-              tone === "default" && "bg-muted text-muted-foreground",
+              "text-muted-foreground",
+              tone === "warning" && "text-warning",
+              tone === "danger" && "text-destructive",
+              tone === "success" && "text-success",
             )}
           >
             {icon}
           </span>
         ) : null}
       </div>
-      <p className="mt-2 text-2xl font-semibold tracking-tight">{value}</p>
-      {hint ? <p className="mt-1 text-[11px] text-muted-foreground">{hint}</p> : null}
+      <p className="mt-2 text-2xl font-semibold tracking-[-0.04em]">{value}</p>
+      {hint ? <p className="mt-0.5 text-[11px] text-muted-foreground">{hint}</p> : null}
     </div>
   );
-  return href ? <Link href={href}>{content}</Link> : content;
+  return href ? <Link href={href} className="block">{content}</Link> : content;
 }
 
 export function EmptyState({
@@ -74,10 +83,10 @@ export function EmptyState({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="rounded-xl border border-dashed p-10 text-center">
-      {icon ? <div className="mx-auto grid size-11 place-items-center rounded-full bg-muted text-muted-foreground">{icon}</div> : null}
-      <h2 className="mt-3 font-medium">{title}</h2>
-      {description ? <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">{description}</p> : null}
+    <div className="border border-dashed p-8 text-center sm:p-10">
+      {icon ? <div className="mx-auto text-muted-foreground">{icon}</div> : null}
+      <h2 className="mt-3 text-sm font-semibold">{title}</h2>
+      {description ? <p className="mx-auto mt-1 max-w-md text-xs leading-relaxed text-muted-foreground">{description}</p> : null}
       {action ? <div className="mt-4 flex justify-center">{action}</div> : null}
     </div>
   );
@@ -129,8 +138,8 @@ export function Pagination({
   }
 
   return (
-    <div className="flex flex-col gap-3 border-t px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
-      <p className="text-xs text-muted-foreground">
+    <div className="flex flex-col gap-3 border-t px-3 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+      <p className="text-[11px] text-muted-foreground">
         Showing {start}–{end} of {total}
       </p>
       <div className="flex items-center gap-2">
@@ -140,13 +149,13 @@ export function Pagination({
             Previous
           </Link>
         ) : (
-          <span className="btn btn-secondary btn-sm pointer-events-none opacity-50">
+          <span className="btn btn-secondary btn-sm pointer-events-none opacity-40">
             <ChevronLeft className="size-3.5" />
             Previous
           </span>
         )}
-        <span className="px-1 text-xs text-muted-foreground">
-          Page {page} of {pages}
+        <span className="mono px-1 text-[10px] text-muted-foreground">
+          {page} / {pages}
         </span>
         {page < pages ? (
           <Link href={href(page + 1)} className="btn btn-secondary btn-sm">
@@ -154,7 +163,7 @@ export function Pagination({
             <ChevronRight className="size-3.5" />
           </Link>
         ) : (
-          <span className="btn btn-secondary btn-sm pointer-events-none opacity-50">
+          <span className="btn btn-secondary btn-sm pointer-events-none opacity-40">
             Next
             <ChevronRight className="size-3.5" />
           </span>

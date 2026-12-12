@@ -41,7 +41,7 @@ export default async function AdminCollectionDetailPage({ params }: { params: Pr
 
       <div className="grid gap-5 xl:grid-cols-[1.4fr_1fr]">
         <div className="space-y-5">
-          <section className="card overflow-hidden">
+          <section className="border overflow-hidden">
             <div className="border-b px-4 py-3">
               <h2 className="flex items-center gap-2 text-sm font-semibold">
                 <FolderOpen className="size-4 text-muted-foreground" />
@@ -59,7 +59,7 @@ export default async function AdminCollectionDetailPage({ params }: { params: Pr
             )}
           </section>
 
-          <section className="card overflow-hidden">
+          <section className="border overflow-hidden">
             <div className="border-b px-4 py-3">
               <h2 className="flex items-center gap-2 text-sm font-semibold">
                 <Link2 className="size-4 text-muted-foreground" />
@@ -98,7 +98,7 @@ export default async function AdminCollectionDetailPage({ params }: { params: Pr
         </div>
 
         <aside className="space-y-5">
-          <section className="card p-5">
+          <section className="border p-5">
             <h2 className="text-sm font-semibold">Collection and restrictions</h2>
             <dl className="mt-3 space-y-2.5 text-sm">
               <div className="flex justify-between gap-3">

@@ -134,7 +134,7 @@ export function blockedExtensionSet(settings: PlatformSettings): Set<string> {
 
 export function publicConfig() {
   return {
-    appUrl: process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000",
+    appUrl: process.env.NEXT_PUBLIC_APP_URL?.trim() || "http://localhost:3000",
     storageConfigured: Boolean(getEnv().S3_BUCKET),
   };
 }

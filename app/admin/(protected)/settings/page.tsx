@@ -19,7 +19,7 @@ export default async function AdminSettingsPage() {
       <div className="grid gap-5 xl:grid-cols-[1.4fr_0.6fr]">
         <AdminSettingsForm settings={settings} canManage={admin.permissions.includes("settings.manage")} />
         <aside className="space-y-5">
-          <section className="card p-5">
+          <section className="border p-5">
             <h2 className="text-sm font-semibold">Last cleanup</h2>
             {settings.lastCleanup ? (
               <dl className="mt-3 space-y-2 text-sm">
@@ -48,7 +48,7 @@ export default async function AdminSettingsPage() {
               <p className="mt-2 text-sm text-muted-foreground">No cleanup run recorded.</p>
             )}
           </section>
-          <section className="card p-5 text-xs leading-relaxed text-muted-foreground">
+          <section className="border p-5 text-xs leading-relaxed text-muted-foreground">
             <h2 className="text-sm font-semibold text-foreground">Separate expirations</h2>
             <p className="mt-2">
               The public download link expiry is set per upload. The management link lifetime is a platform setting applied when

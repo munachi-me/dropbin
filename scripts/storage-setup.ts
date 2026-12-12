@@ -1,5 +1,6 @@
 import { config } from "dotenv";
 
+if (process.env.ENV_FILE) config({ path: process.env.ENV_FILE });
 config({ path: ".env.local" });
 config({ path: ".env" });
 

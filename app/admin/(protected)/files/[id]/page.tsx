@@ -49,7 +49,7 @@ export default async function AdminFileDetailPage({ params }: { params: Promise<
 
       <div className="grid gap-5 xl:grid-cols-[1.4fr_1fr]">
         <div className="space-y-5">
-          <section className="card p-5">
+          <section className="border p-5">
             <h2 className="flex items-center gap-2 text-sm font-semibold">
               <FileText className="size-4 text-muted-foreground" />
               File details
@@ -93,18 +93,18 @@ export default async function AdminFileDetailPage({ params }: { params: Promise<
               </div>
               <div className="sm:col-span-2">
                 <dt className="text-xs text-muted-foreground">Object key</dt>
-                <dd className="mono mt-1 break-all rounded-lg bg-muted/50 p-2 text-[11px]">{file.id}</dd>
+                <dd className="mono mt-1 break-all rounded-[3px] bg-muted/50 p-2 text-[11px]">{file.id}</dd>
               </div>
               {file.deletionError ? (
                 <div className="sm:col-span-2">
                   <dt className="text-xs text-muted-foreground">Last deletion error</dt>
-                  <dd className="mt-1 rounded-lg border border-destructive/30 bg-destructive/5 p-2 text-xs text-destructive">{file.deletionError}</dd>
+                  <dd className="mt-1 rounded-[3px] border border-destructive/30 bg-destructive/5 p-2 text-xs text-destructive">{file.deletionError}</dd>
                 </div>
               ) : null}
             </dl>
           </section>
 
-          <section className="card overflow-hidden">
+          <section className="border overflow-hidden">
             <div className="border-b px-4 py-3">
               <h2 className="flex items-center gap-2 text-sm font-semibold">
                 <Link2 className="size-4 text-muted-foreground" />
@@ -141,7 +141,7 @@ export default async function AdminFileDetailPage({ params }: { params: Promise<
             )}
           </section>
 
-          <section className="card overflow-hidden">
+          <section className="border overflow-hidden">
             <div className="border-b px-4 py-3">
               <h2 className="text-sm font-semibold">Recent downloads</h2>
             </div>
@@ -166,7 +166,7 @@ export default async function AdminFileDetailPage({ params }: { params: Promise<
         </div>
 
         <aside className="space-y-5">
-          <section className="card p-5">
+          <section className="border p-5">
             <h2 className="text-sm font-semibold">Upload session</h2>
             {session ? (
               <dl className="mt-3 space-y-2 text-sm">
@@ -204,7 +204,7 @@ export default async function AdminFileDetailPage({ params }: { params: Promise<
             )}
           </section>
 
-          <section className="card overflow-hidden">
+          <section className="border overflow-hidden">
             <div className="border-b px-4 py-3">
               <h2 className="text-sm font-semibold">Deletion jobs</h2>
             </div>

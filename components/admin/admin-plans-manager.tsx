@@ -2,11 +2,12 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertCircle, CreditCard, Pencil, Plus, Trash2, X } from "lucide-react";
+import { AlertCircle, CheckCircle2, CreditCard, Pencil, Plus, RefreshCw, ShieldAlert, Trash2, X } from "lucide-react";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
 import { formatBytes } from "@/lib/utils";
 import type { PlanRecord } from "@/lib/types";
+import type { GuestPlanStatus } from "@/lib/services/plans";
 
 const FEATURE_LABELS: Record<string, string> = {
   passwordProtection: "Password protection",
@@ -25,13 +26,25 @@ function toBytes(value: string): number {
   return Math.max(0, Math.round((Number.isFinite(parsed) ? parsed : 0) * 1024 * 1024));
 }
 
+const GUEST_REASON: Record<GuestPlanStatus["reason"], string> = {
+  ready: "An eligible free plan is active and serving guest uploads.",
+  alternate_plan: "Guest uploads are using another eligible free plan because the Free plan is not eligible.",
+  missing_free: "No plan with the free slug exists.",
+  free_inactive: "The Free plan is inactive.",
+  free_coming_soon: "The Free plan is marked coming soon.",
+  free_paid: "The Free plan has a non-zero price.",
+  no_eligible_plan: "No active, free, non-coming-soon plan is available.",
+};
+
 export function AdminPlansManager({
   plans,
   usage,
+  guestStatus,
   canManage,
 }: {
   plans: PlanRecord[];
   usage: Record<string, number>;
+  guestStatus: GuestPlanStatus;
   canManage: boolean;
 }) {
   const router = useRouter();
@@ -40,6 +53,8 @@ export function AdminPlansManager({
   const [creating, setCreating] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<PlanRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [confirmRestore, setConfirmRestore] = useState(false);
+  const [restoring, setRestoring] = useState(false);
 
   async function remove(plan: PlanRecord) {
     setDeleting(true);
@@ -60,8 +75,70 @@ export function AdminPlansManager({
     }
   }
 
+  async function restoreGuest() {
+    setRestoring(true);
+    try {
+      const response = await fetch("/api/admin/plans/guest", { method: "POST" });
+      const body = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
+      if (!response.ok) {
+        toast({ title: "Guest plan not restored", description: body?.error?.message, variant: "error" });
+        return;
+      }
+      toast({ title: "Guest uploads restored", description: "The Free plan is active and set as the default guest plan.", variant: "success" });
+      router.refresh();
+    } catch {
+      toast({ title: "Network error", variant: "error" });
+    } finally {
+      setRestoring(false);
+      setConfirmRestore(false);
+    }
+  }
+
+  const guestHealthy = guestStatus.eligible && guestStatus.reason === "ready" && guestStatus.defaultCount === 1;
+
   return (
     <div className="space-y-4">
+      <section className={guestHealthy ? "panel border-success/30 p-4" : "panel border-warning/40 p-4"}>
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex items-start gap-3">
+            <span className={guestHealthy ? "grid size-9 shrink-0 place-items-center rounded-md bg-success/10 text-success" : "grid size-9 shrink-0 place-items-center rounded-md bg-warning/10 text-warning"}>
+              {guestHealthy ? <CheckCircle2 className="size-4" /> : <ShieldAlert className="size-4" />}
+            </span>
+            <div>
+              <p className="eyebrow">Guest upload availability</p>
+              <h2 className="mt-1 font-semibold">
+                {guestHealthy ? "Guest uploads are live" : "Guest uploads need attention"}
+              </h2>
+              <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
+                {guestHealthy
+                  ? `Serving guest uploads with ${guestStatus.plan?.name ?? "the Free plan"}. The default guest plan is explicit and eligible.`
+                  : GUEST_REASON[guestStatus.reason]}
+              </p>
+              {guestStatus.plan ? (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  Active guest plan: <span className="font-medium text-foreground">{guestStatus.plan.name}</span>{" "}
+                  <span className="mono">/{guestStatus.plan.slug}</span>
+                  {guestStatus.defaultCount !== 1 ? ` · ${guestStatus.defaultCount} default plans` : " · default"}
+                </p>
+              ) : null}
+              {guestStatus.freePlan && guestStatus.reason === "alternate_plan" ? (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Free plan status: {guestStatus.freePlan.isActive ? "active" : "inactive"},{" "}
+                  {guestStatus.freePlan.isComingSoon ? "coming soon" : "available"}, price{" "}
+                  {guestStatus.freePlan.priceCents === 0 ? "free" : "paid"}.
+                </p>
+              ) : null}
+            </div>
+          </div>
+          {canManage && !guestHealthy ? (
+            <button type="button" onClick={() => setConfirmRestore(true)} className="btn btn-secondary btn-sm shrink-0">
+              <RefreshCw className="size-3.5" />
+              Restore guest uploads
+            </button>
+          ) : null}
+        </div>
+      </section>
+
       {canManage ? (
         <div className="flex justify-end">
           <button type="button" onClick={() => setCreating(true)} className="btn btn-primary btn-sm">
@@ -73,7 +150,7 @@ export function AdminPlansManager({
 
       <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
         {plans.map((plan) => (
-          <article key={plan.id} className="card flex flex-col p-5">
+          <article key={plan.id} className="border flex flex-col p-5">
             <div className="flex items-start justify-between gap-2">
               <div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -91,19 +168,19 @@ export function AdminPlansManager({
             </div>
             {plan.description ? <p className="mt-2 text-xs leading-relaxed text-muted-foreground">{plan.description}</p> : null}
             <dl className="mt-4 grid grid-cols-2 gap-2 text-xs">
-              <div className="rounded-lg bg-muted/40 p-2">
+              <div className="rounded-[3px] bg-muted/40 p-2">
                 <dt className="text-muted-foreground">Per file</dt>
                 <dd className="mt-0.5 font-medium">{formatBytes(plan.maxFileSizeBytes)}</dd>
               </div>
-              <div className="rounded-lg bg-muted/40 p-2">
+              <div className="rounded-[3px] bg-muted/40 p-2">
                 <dt className="text-muted-foreground">Per upload</dt>
                 <dd className="mt-0.5 font-medium">{formatBytes(plan.maxUploadSizeBytes)}</dd>
               </div>
-              <div className="rounded-lg bg-muted/40 p-2">
+              <div className="rounded-[3px] bg-muted/40 p-2">
                 <dt className="text-muted-foreground">Files</dt>
                 <dd className="mt-0.5 font-medium">{plan.maxFilesPerUpload}</dd>
               </div>
-              <div className="rounded-lg bg-muted/40 p-2">
+              <div className="rounded-[3px] bg-muted/40 p-2">
                 <dt className="text-muted-foreground">Uploads used</dt>
                 <dd className="mt-0.5 font-medium">{usage[plan.id] ?? 0}</dd>
               </div>
@@ -137,7 +214,7 @@ export function AdminPlansManager({
       </div>
 
       {plans.length === 0 ? (
-        <div className="card p-8 text-center">
+        <div className="border p-8 text-center">
           <CreditCard className="mx-auto size-7 text-muted-foreground" />
           <h2 className="mt-3 font-medium">No plans configured</h2>
           <p className="mt-1 text-sm text-muted-foreground">Create a guest plan before uploads can be accepted.</p>
@@ -159,6 +236,16 @@ export function AdminPlansManager({
           }}
         />
       ) : null}
+
+      <ConfirmDialog
+        open={confirmRestore}
+        onOpenChange={setConfirmRestore}
+        title="Restore guest uploads?"
+        description="The Free plan will be activated, priced at zero, marked as the default guest plan, and its entitlements will be resynchronized. Existing file limits and feature settings are preserved."
+        confirmLabel="Restore guest uploads"
+        pending={restoring}
+        onConfirm={() => void restoreGuest()}
+      />
 
       <ConfirmDialog
         open={Boolean(confirmDelete)}
@@ -208,6 +295,19 @@ function PlanEditor({
 
   function set<K extends keyof typeof form>(key: K, value: (typeof form)[K]) {
     setForm((current) => ({ ...current, [key]: value }));
+  }
+
+  function setActive(checked: boolean) {
+    setForm((current) => ({ ...current, isActive: checked, isDefault: checked ? current.isDefault : false }));
+  }
+
+  function setDefault(checked: boolean) {
+    setForm((current) => ({
+      ...current,
+      isDefault: checked,
+      isActive: checked ? true : current.isActive,
+      isComingSoon: checked ? false : current.isComingSoon,
+    }));
   }
 
   async function submit(event: React.FormEvent) {
@@ -267,7 +367,7 @@ function PlanEditor({
 
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4">
-      <div className="max-h-[90dvh] w-full max-w-2xl overflow-y-auto rounded-2xl border bg-card shadow-xl">
+      <div className="max-h-[90dvh] w-full max-w-2xl overflow-y-auto border bg-card">
         <div className="sticky top-0 flex items-center justify-between border-b bg-card px-5 py-3">
           <h2 className="font-semibold">{plan ? `Edit ${plan.name}` : "New plan"}</h2>
           <button type="button" onClick={onClose} className="rounded p-1 text-muted-foreground hover:bg-muted" aria-label="Close">
@@ -276,7 +376,7 @@ function PlanEditor({
         </div>
         <form onSubmit={submit} className="space-y-4 p-5">
           {error ? (
-            <div role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
+            <div role="alert" className="flex items-start gap-2 rounded-[3px] border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
               <AlertCircle className="mt-0.5 size-4 shrink-0" />
               {error}
             </div>
@@ -336,7 +436,7 @@ function PlanEditor({
             </div>
           </div>
 
-          <fieldset className="space-y-2 rounded-lg border p-3">
+          <fieldset className="space-y-2 rounded-[3px] border p-3">
             <legend className="px-1 text-xs font-medium text-muted-foreground">Features</legend>
             <div className="grid gap-2 sm:grid-cols-2">
               {Object.entries(FEATURE_LABELS).map(([key, label]) => (
@@ -353,10 +453,10 @@ function PlanEditor({
             </div>
           </fieldset>
 
-          <fieldset className="space-y-2 rounded-lg border p-3">
+          <fieldset className="space-y-2 rounded-[3px] border p-3">
             <legend className="px-1 text-xs font-medium text-muted-foreground">Availability</legend>
             <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={form.isActive} onChange={(event) => set("isActive", event.target.checked)} className="size-4 rounded border-input accent-primary" />
+              <input type="checkbox" checked={form.isActive} onChange={(event) => setActive(event.target.checked)} className="size-4 rounded border-input accent-primary" />
               Active
             </label>
             <label className="flex items-center gap-2 text-sm">
@@ -364,8 +464,9 @@ function PlanEditor({
               Coming soon
             </label>
             <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={form.isDefault} onChange={(event) => set("isDefault", event.target.checked)} className="size-4 rounded border-input accent-primary" />
+              <input type="checkbox" checked={form.isDefault} onChange={(event) => setDefault(event.target.checked)} className="size-4 rounded border-input accent-primary" />
               Default guest plan
+              <span className="text-xs text-muted-foreground">Must be active, free, and not coming soon.</span>
             </label>
           </fieldset>
 

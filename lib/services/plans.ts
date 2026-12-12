@@ -77,15 +77,58 @@ export async function getPlanBySlug(slug: string): Promise<PlanRecord | null> {
   return result.rows[0] ? mapPlan(result.rows[0]) : null;
 }
 
-export async function getGuestPlan(): Promise<PlanRecord> {
-  const result = await query<PlanRow>(
-    `SELECT ${PLAN_COLUMNS} FROM plans
-     WHERE is_active = true AND is_coming_soon = false AND price_cents = 0
-     ORDER BY is_default DESC, display_order
-     LIMIT 1`,
+export type GuestPlanReason =
+  | "ready"
+  | "alternate_plan"
+  | "missing_free"
+  | "free_inactive"
+  | "free_coming_soon"
+  | "free_paid"
+  | "no_eligible_plan";
+
+export interface GuestPlanStatus {
+  eligible: boolean;
+  plan: PlanRecord | null;
+  freePlan: PlanRecord | null;
+  reason: GuestPlanReason;
+  defaultCount: number;
+  plans: PlanRecord[];
+}
+
+export async function getGuestPlanStatus(): Promise<GuestPlanStatus> {
+  const plans = await listAllPlans();
+  const eligible = plans.filter(
+    (plan) => plan.isActive && !plan.isComingSoon && plan.priceCents === 0,
   );
-  if (!result.rows[0]) throw Errors.internal("No active guest plan is configured.");
-  return mapPlan(result.rows[0]);
+  const defaultEligible = eligible.filter((plan) => plan.isDefault);
+  const plan = defaultEligible[0] ?? eligible[0] ?? null;
+  const freePlan = plans.find((item) => item.slug === "free") ?? null;
+  const defaultCount = plans.filter((item) => item.isDefault).length;
+
+  let reason: GuestPlanReason = "ready";
+  if (!plan) {
+    if (!freePlan) reason = "missing_free";
+    else if (!freePlan.isActive) reason = "free_inactive";
+    else if (freePlan.isComingSoon) reason = "free_coming_soon";
+    else if (freePlan.priceCents > 0) reason = "free_paid";
+    else reason = "no_eligible_plan";
+  } else if (!freePlan || !eligible.some((item) => item.id === freePlan.id)) {
+    reason = "alternate_plan";
+  }
+
+  return { eligible: Boolean(plan), plan, freePlan, reason, defaultCount, plans };
+}
+
+export async function getGuestPlan(): Promise<PlanRecord> {
+  const status = await getGuestPlanStatus();
+  if (!status.plan) {
+    throw new ApiError(
+      503,
+      "GUEST_PLAN_UNAVAILABLE",
+      "Guest uploads are not configured for this deployment.",
+    );
+  }
+  return status.plan;
 }
 
 export async function getEntitlements(planId: string) {

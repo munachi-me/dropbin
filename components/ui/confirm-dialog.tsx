@@ -48,7 +48,7 @@ export function ConfirmDialog({
   return (
     <div className="fixed inset-0 z-[90] grid place-items-center p-4">
       <div
-        className="absolute inset-0 bg-black/50 backdrop-blur-sm animate-fade-in"
+        className="absolute inset-0 bg-black/60 animate-fade-in"
         onClick={() => !pending && onOpenChange(false)}
         aria-hidden="true"
       />
@@ -58,18 +58,18 @@ export function ConfirmDialog({
         aria-modal="true"
         aria-labelledby="confirm-title"
         tabIndex={-1}
-        className="relative w-full max-w-md rounded-2xl border bg-card p-6 shadow-2xl animate-scale-in"
+        className="relative w-full max-w-md border bg-card p-6 shadow-xl animate-scale-in"
       >
         <button
           type="button"
           onClick={() => onOpenChange(false)}
           disabled={pending}
-          className="absolute right-3 top-3 rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+          className="absolute right-3 top-3 rounded-[3px] p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
           aria-label="Close dialog"
         >
           <X className="size-4" />
         </button>
-        <div className={cn("mb-3 grid size-10 place-items-center rounded-full", danger ? "bg-destructive/10 text-destructive" : "bg-primary/10 text-primary")}>
+        <div className={cn("mb-3 grid size-9 place-items-center rounded-[3px]", danger ? "bg-destructive/10 text-destructive" : "bg-primary/10 text-primary")}>
           <AlertTriangle className="size-5" />
         </div>
         <h2 id="confirm-title" className="text-lg font-semibold">

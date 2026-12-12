@@ -60,7 +60,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
               key={item.id}
               role="status"
               className={cn(
-                "pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-xl border bg-card p-4 shadow-lg animate-slide-up",
+                "pointer-events-auto flex w-full max-w-sm items-start gap-3 border bg-card p-4 shadow-xl animate-slide-up",
                 styles[item.variant],
               )}
             >

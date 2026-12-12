@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { PageHero } from "@/components/site/page-hero";
+import { LegalPage } from "@/components/site/legal-page";
 
 export const metadata = { title: "Terms" };
 
@@ -54,36 +54,21 @@ const sections = [
 
 export default function TermsPage() {
   return (
-    <>
-      <PageHero
-        eyebrow="Terms"
-        title="The rules for sending and receiving files"
-        description="Short, practical terms for a guest-first file-sharing service."
-      />
-      <div className="container-page max-w-3xl py-16">
-        <p className="text-sm text-muted-foreground">Last updated: 12 December 2026</p>
-        <div className="mt-8 space-y-9">
-          {sections.map((section) => (
-            <section key={section.title}>
-              <h2 className="text-xl font-semibold">{section.title}</h2>
-              <div className="mt-2 space-y-3">
-                {section.body.map((paragraph) => (
-                  <p key={paragraph} className="text-sm leading-relaxed text-muted-foreground">
-                    {paragraph}
-                  </p>
-                ))}
-              </div>
-            </section>
-          ))}
-        </div>
-        <div className="mt-10 rounded-xl border bg-muted/40 p-4 text-sm text-muted-foreground">
+    <LegalPage
+      eyebrow="Terms"
+      title="The rules for sending and receiving files."
+      description="Short, practical terms for a guest-first file-sharing service."
+      updated="12 December 2026"
+      sections={sections}
+      footer={
+        <p>
           Questions about these terms can be sent through the{" "}
           <Link href="/contact" className="link">
             contact page
           </Link>
           .
-        </div>
-      </div>
-    </>
+        </p>
+      }
+    />
   );
 }

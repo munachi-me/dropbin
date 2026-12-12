@@ -19,7 +19,7 @@ export function QrCode({ value, size = 176, className }: { value: string; size?:
   }, [value, size]);
 
   return (
-    <div className={cn("inline-flex rounded-xl border bg-white p-2", className)}>
+    <div className={cn("inline-flex border bg-white p-2", className)}>
       <canvas ref={canvasRef} width={size} height={size} aria-label="QR code for the share link" role="img" />
     </div>
   );

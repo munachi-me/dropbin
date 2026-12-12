@@ -14,18 +14,19 @@ export function PageHero({
   className?: string;
 }) {
   return (
-    <section className={cn("relative overflow-hidden border-b", className)}>
-      <div className="pointer-events-none absolute inset-0 grid-bg" aria-hidden="true" />
-      <div className="container-page relative py-16 sm:py-20">
-        <div className="mx-auto max-w-3xl text-center">
-          {eyebrow ? <p className="text-sm font-medium text-primary">{eyebrow}</p> : null}
-          <h1 className="mt-3 text-balance text-4xl font-semibold tracking-tight sm:text-5xl">{title}</h1>
-          {description ? (
-            <p className="mx-auto mt-4 max-w-2xl text-balance text-base leading-relaxed text-muted-foreground sm:text-lg">
-              {description}
-            </p>
-          ) : null}
-          {children ? <div className="mt-8 flex flex-wrap justify-center gap-3">{children}</div> : null}
+    <section className={cn("border-b", className)}>
+      <div className="container-wide py-12 sm:py-16 lg:py-20">
+        <div className="grid gap-8 lg:grid-cols-[1fr_auto] lg:items-end">
+          <div className="max-w-4xl">
+            {eyebrow ? <p className="eyebrow">{eyebrow}</p> : null}
+            <h1 className="display mt-4 text-balance text-[clamp(2.7rem,7vw,5.6rem)]">{title}</h1>
+            {description ? (
+              <p className="mt-5 max-w-2xl text-balance text-sm leading-relaxed text-muted-foreground sm:text-base">
+                {description}
+              </p>
+            ) : null}
+          </div>
+          {children ? <div className="flex flex-wrap gap-2 lg:justify-end">{children}</div> : null}
         </div>
       </div>
     </section>
@@ -36,7 +37,7 @@ export function SectionHeading({
   eyebrow,
   title,
   description,
-  align = "center",
+  align = "left",
 }: {
   eyebrow?: string;
   title: string;
@@ -45,9 +46,9 @@ export function SectionHeading({
 }) {
   return (
     <div className={align === "center" ? "mx-auto max-w-2xl text-center" : "max-w-2xl"}>
-      {eyebrow ? <p className="text-sm font-medium text-primary">{eyebrow}</p> : null}
-      <h2 className="mt-2 text-balance text-3xl font-semibold tracking-tight sm:text-4xl">{title}</h2>
-      {description ? <p className="mt-3 text-base leading-relaxed text-muted-foreground">{description}</p> : null}
+      {eyebrow ? <p className="eyebrow">{eyebrow}</p> : null}
+      <h2 className="display mt-3 text-balance text-3xl sm:text-4xl">{title}</h2>
+      {description ? <p className="mt-3 text-sm leading-relaxed text-muted-foreground sm:text-base">{description}</p> : null}
     </div>
   );
 }

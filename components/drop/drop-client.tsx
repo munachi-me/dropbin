@@ -5,29 +5,20 @@ import {
   AlertCircle,
   CheckCircle2,
   Clock3,
-  CloudUpload,
-  Code2,
-  File as FileIcon,
-  FileArchive,
-  FileText,
-  FolderOpen,
-  Image as ImageIcon,
   KeyRound,
   Loader2,
   Lock,
-  Music,
   Plus,
   RotateCcw,
   ShieldCheck,
   Trash2,
   UploadCloud,
-  Video,
   X,
   XCircle,
 } from "lucide-react";
 import { useToast } from "@/components/ui/toast";
 import { UploadComplete, type CompletionResult } from "@/components/drop/upload-complete";
-import { cn, extensionOf, fileKind, formatBytes, hoursLabel, pluralize } from "@/lib/utils";
+import { cn, extensionOf, formatBytes, hoursLabel, pluralize } from "@/lib/utils";
 import type { PlanRecord, UploadItem } from "@/lib/types";
 
 type Phase = "idle" | "initializing" | "uploading" | "partial" | "completing" | "complete";
@@ -109,16 +100,6 @@ function preferredDownloadLimit(plan: PlanRecord): number | null {
   return plan.downloadLimits.length ? Math.max(...plan.downloadLimits) : null;
 }
 
-function kindIcon(name: string, mime: string) {
-  const kind = fileKind(name, mime);
-  if (kind === "image") return ImageIcon;
-  if (kind === "video") return Video;
-  if (kind === "audio") return Music;
-  if (kind === "pdf" || kind === "document") return FileText;
-  if (kind === "archive") return FileArchive;
-  if (kind === "code") return Code2;
-  return FileIcon;
-}
 
 export function DropClient({
   plans,
@@ -580,11 +561,12 @@ export function DropClient({
 
   if (!activePlan) {
     return (
-      <div className="card mx-auto max-w-xl p-8 text-center">
-        <AlertCircle className="mx-auto size-8 text-warning" />
-        <h2 className="mt-3 text-lg font-semibold">Uploads are temporarily unavailable</h2>
-        <p className="mt-2 text-sm text-muted-foreground">
-          No active guest plan is configured. Contact the operator and try again later.
+      <div className="mx-auto max-w-xl border p-6">
+        <AlertCircle className="size-5 text-warning" />
+        <h2 className="mt-3 text-lg font-semibold">Uploads are unavailable</h2>
+        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+          No eligible guest plan is available for this deployment. An administrator needs to enable one before files can
+          be accepted.
         </p>
       </div>
     );
@@ -609,9 +591,23 @@ export function DropClient({
     mode === "collection" ? activePlan.maxCollectionSizeBytes : activePlan.maxUploadSizeBytes,
   );
 
+  function fileLabel(name: string) {
+    return (extensionOf(name) || "file").toUpperCase().slice(0, 4);
+  }
+
   return (
-    <div className="grid gap-6 lg:grid-cols-[1.45fr_0.85fr]">
-      <div className="space-y-5">
+    <div className="grid gap-10 lg:grid-cols-[1.5fr_0.7fr] lg:gap-12">
+      <div className="space-y-6">
+        <div className="flex items-end justify-between gap-3 border-b pb-3">
+          <div>
+            <p className="eyebrow">Queue</p>
+            <h2 className="mt-1 text-lg font-semibold tracking-tight">Files to send</h2>
+          </div>
+          <span className="mono text-[11px] text-muted-foreground">
+            {queue.length} / {activePlan.maxFilesPerUpload}
+          </span>
+        </div>
+
         <div
           role="button"
           tabIndex={0}
@@ -630,9 +626,9 @@ export function DropClient({
             if (!busy && event.dataTransfer.files.length) addFiles(event.dataTransfer.files);
           }}
           className={cn(
-            "relative grid cursor-pointer place-items-center rounded-2xl border-2 border-dashed bg-card p-8 text-center transition-colors sm:p-12",
-            dragging ? "border-primary bg-primary/5" : "hover:border-primary/50 hover:bg-muted/30",
-            busy && "pointer-events-none opacity-70",
+            "flex cursor-pointer flex-col gap-3 border border-dashed p-4 transition-colors sm:flex-row sm:items-center sm:p-5",
+            dragging ? "border-primary bg-primary/5" : "hover:border-primary/60 hover:bg-muted/20",
+            busy && "pointer-events-none opacity-60",
           )}
           aria-label="Add files to upload"
         >
@@ -646,28 +642,21 @@ export function DropClient({
               event.target.value = "";
             }}
           />
-          <span className="grid size-14 place-items-center rounded-2xl bg-primary/10 text-primary">
-            <CloudUpload className="size-7" />
+          <span className="grid size-10 shrink-0 place-items-center rounded-[3px] border bg-muted/60 text-primary">
+            <UploadCloud className="size-5" />
           </span>
-          <p className="mt-4 text-lg font-semibold">Drop files here, or click to browse</p>
-          <p className="mt-1 max-w-md text-sm text-muted-foreground">
-            Up to {pluralize(activePlan.maxFilesPerUpload, "file")} · {formatBytes(activePlan.maxFileSizeBytes)} per file ·{" "}
-            {formatBytes(maxTotal)} per upload
-          </p>
-          <div className="mt-4 flex flex-wrap justify-center gap-2 text-xs text-muted-foreground">
-            <span className="badge badge-muted">
-              <ShieldCheck className="size-3" />
-              Server-verified types
-            </span>
-            <span className="badge badge-muted">
-              <Lock className="size-3" />
-              Direct to storage
-            </span>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold">Drop files here, or browse</p>
+            <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+              {pluralize(activePlan.maxFilesPerUpload, "file")} max · {formatBytes(activePlan.maxFileSizeBytes)} per file ·{" "}
+              {formatBytes(maxTotal)} per upload
+            </p>
           </div>
+          <span className="btn btn-secondary btn-sm shrink-0 self-start sm:self-auto">Choose files</span>
         </div>
 
         {error ? (
-          <div role="alert" className="flex items-start gap-2.5 rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
+          <div role="alert" className="flex items-start gap-2.5 border border-destructive/30 bg-destructive/5 p-3.5 text-sm text-destructive">
             <AlertCircle className="mt-0.5 size-4 shrink-0" />
             <div className="flex-1">
               <p className="font-medium">Upload needs attention</p>
@@ -680,8 +669,8 @@ export function DropClient({
         ) : null}
 
         {queue.length > 0 ? (
-          <div className="card overflow-hidden">
-            <div className="flex items-center justify-between border-b bg-muted/30 px-4 py-3">
+          <div className="border">
+            <div className="flex items-center justify-between gap-3 border-b px-3 py-2.5">
               <div>
                 <p className="text-sm font-medium">
                   {pluralize(queue.length, "file")} · {formatBytes(totalBytes)}
@@ -699,20 +688,20 @@ export function DropClient({
               {phase === "uploading" || phase === "initializing" ? (
                 <button type="button" onClick={handleCancel} className="btn btn-secondary btn-sm">
                   <X className="size-3.5" />
-                  Cancel upload
+                  Cancel
                 </button>
               ) : null}
             </div>
 
             {phase !== "idle" ? (
-              <div className="border-b px-4 py-3">
-                <div className="flex items-center justify-between text-xs text-muted-foreground">
+              <div className="border-b px-3 py-2.5">
+                <div className="flex items-center justify-between text-[11px] text-muted-foreground">
                   <span>Overall progress</span>
                   <span className="mono">{overallProgress}%</span>
                 </div>
-                <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-muted">
+                <div className="mt-1.5 h-1 bg-muted">
                   <div
-                    className={cn("h-full rounded-full transition-[width] duration-300", phase === "partial" ? "bg-warning" : "bg-primary")}
+                    className={cn("h-full transition-[width] duration-300", phase === "partial" ? "bg-warning" : "bg-primary")}
                     style={{ width: `${overallProgress}%` }}
                   />
                 </div>
@@ -720,61 +709,56 @@ export function DropClient({
             ) : null}
 
             <ul className="divide-y">
-              {queue.map((item) => {
-                const Icon = kindIcon(item.file.name, item.file.type);
-                return (
-                  <li key={item.key} className="flex items-center gap-3 px-4 py-3">
-                    <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
-                      <Icon className="size-4" />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <p className="truncate text-sm font-medium">{item.file.name}</p>
-                        {item.status === "success" ? <CheckCircle2 className="size-3.5 shrink-0 text-success" /> : null}
-                        {item.status === "error" ? <AlertCircle className="size-3.5 shrink-0 text-destructive" /> : null}
-                        {item.status === "uploading" ? <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" /> : null}
-                        {item.status === "cancelled" ? <XCircle className="size-3.5 shrink-0 text-muted-foreground" /> : null}
-                      </div>
-                      <div className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
-                        <span>{formatBytes(item.file.size)}</span>
-                        <span>·</span>
-                        <span>{item.file.type || "Unknown type"}</span>
-                      </div>
-                      {item.status === "uploading" || (item.status === "success" && item.progress > 0 && item.progress < 1) ? (
-                        <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-muted">
-                          <div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${Math.round(item.progress * 100)}%` }} />
-                        </div>
-                      ) : null}
-                      {item.error ? <p className="mt-1 text-xs text-destructive">{item.error}</p> : null}
+              {queue.map((item) => (
+                <li key={item.key} className="flex items-center gap-3 px-3 py-2.5">
+                  <span className="file-glyph mono text-[9px]">{fileLabel(item.file.name)}</span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <p className="truncate text-sm font-medium">{item.file.name}</p>
+                      {item.status === "success" ? <CheckCircle2 className="size-3.5 shrink-0 text-success" /> : null}
+                      {item.status === "error" ? <AlertCircle className="size-3.5 shrink-0 text-destructive" /> : null}
+                      {item.status === "uploading" ? <Loader2 className="size-3.5 shrink-0 animate-spin text-primary" /> : null}
+                      {item.status === "cancelled" ? <XCircle className="size-3.5 shrink-0 text-muted-foreground" /> : null}
                     </div>
-                    <div className="flex shrink-0 items-center gap-1">
-                      {item.status === "error" && session ? (
-                        <button
-                          type="button"
-                          onClick={() => void handleRetryOne(item.key)}
-                          className="rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                          aria-label={`Retry ${item.file.name}`}
-                        >
-                          <RotateCcw className="size-4" />
-                        </button>
-                      ) : null}
-                      {item.status !== "uploading" ? (
-                        <button
-                          type="button"
-                          onClick={() => removeItem(item.key)}
-                          className="rounded-md p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                          aria-label={`Remove ${item.file.name}`}
-                        >
-                          <Trash2 className="size-4" />
-                        </button>
-                      ) : null}
+                    <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                      <span>{formatBytes(item.file.size)}</span>
+                      <span>·</span>
+                      <span>{item.file.type || "Unknown type"}</span>
                     </div>
-                  </li>
-                );
-              })}
+                    {item.status === "uploading" ? (
+                      <div className="mt-1.5 h-1 bg-muted">
+                        <div className="h-full bg-primary transition-[width]" style={{ width: `${Math.round(item.progress * 100)}%` }} />
+                      </div>
+                    ) : null}
+                    {item.error ? <p className="mt-1 text-[11px] text-destructive">{item.error}</p> : null}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    {item.status === "error" && session ? (
+                      <button
+                        type="button"
+                        onClick={() => void handleRetryOne(item.key)}
+                        className="rounded-[3px] p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                        aria-label={`Retry ${item.file.name}`}
+                      >
+                        <RotateCcw className="size-4" />
+                      </button>
+                    ) : null}
+                    {item.status !== "uploading" ? (
+                      <button
+                        type="button"
+                        onClick={() => removeItem(item.key)}
+                        className="rounded-[3px] p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                        aria-label={`Remove ${item.file.name}`}
+                      >
+                        <Trash2 className="size-4" />
+                      </button>
+                    ) : null}
+                  </div>
+                </li>
+              ))}
             </ul>
 
-            <div className="flex flex-wrap items-center gap-2 border-t bg-muted/20 px-4 py-3">
+            <div className="flex flex-wrap items-center gap-2 border-t bg-muted/20 px-3 py-2.5">
               <button
                 type="button"
                 onClick={() => inputRef.current?.click()}
@@ -800,46 +784,42 @@ export function DropClient({
           </div>
         ) : null}
 
-        <div className="card p-5">
-          <h2 className="text-sm font-semibold">Upload notes</h2>
-          <ul className="mt-3 grid gap-2 text-xs text-muted-foreground sm:grid-cols-2">
-            <li className="flex items-start gap-1.5">
-              <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-success" />
-              Uploads go directly to the configured S3-compatible bucket.
-            </li>
-            <li className="flex items-start gap-1.5">
-              <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-success" />
-              The public link never exposes management controls.
-            </li>
-            <li className="flex items-start gap-1.5">
-              <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-success" />
-              You receive a private management link after completion.
-            </li>
-            <li className="flex items-start gap-1.5">
-              <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-success" />
-              Original settings are fixed once the upload completes.
-            </li>
-          </ul>
+        <div className="grid gap-2 border-t pt-4 text-[11px] text-muted-foreground sm:grid-cols-2">
+          <p className="flex items-start gap-1.5">
+            <ShieldCheck className="mt-0.5 size-3.5 shrink-0 text-success" />
+            Uploads go directly to private object storage.
+          </p>
+          <p className="flex items-start gap-1.5">
+            <Lock className="mt-0.5 size-3.5 shrink-0 text-success" />
+            Public pages never expose management controls.
+          </p>
+          <p className="flex items-start gap-1.5">
+            <KeyRound className="mt-0.5 size-3.5 shrink-0 text-success" />
+            A private management link is issued after completion.
+          </p>
+          <p className="flex items-start gap-1.5">
+            <Clock3 className="mt-0.5 size-3.5 shrink-0 text-success" />
+            Expired links stop working immediately.
+          </p>
         </div>
       </div>
 
-      <aside className="space-y-5 lg:sticky lg:top-24 lg:self-start">
-        <div className="card p-5">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="text-sm font-semibold">Upload settings</h2>
+      <aside className="space-y-6 lg:border-l lg:pl-8">
+        <div>
+          <div className="flex items-center justify-between gap-3 border-b pb-3">
+            <div>
+              <p className="eyebrow">Settings</p>
+              <h2 className="mt-1 text-lg font-semibold tracking-tight">Before upload</h2>
+            </div>
             <span className="badge badge-muted">{activePlan.name}</span>
           </div>
 
           {plans.length > 1 ? (
             <div className="mt-4 space-y-1.5">
-              <label htmlFor="plan" className="label">
-                Plan
-              </label>
+              <label htmlFor="plan" className="label">Plan</label>
               <select id="plan" value={planSlug} onChange={(event) => changePlan(event.target.value)} disabled={busy} className="select">
                 {plans.map((item) => (
-                  <option key={item.id} value={item.slug}>
-                    {item.name}
-                  </option>
+                  <option key={item.id} value={item.slug}>{item.name}</option>
                 ))}
               </select>
             </div>
@@ -853,28 +833,26 @@ export function DropClient({
                 onClick={() => setMode("individual")}
                 disabled={busy || queue.length > 1}
                 className={cn(
-                  "rounded-lg border p-3 text-left transition-colors",
-                  mode === "individual" ? "border-primary bg-primary/5" : "hover:bg-muted/50",
-                  (busy || queue.length > 1) && "cursor-not-allowed opacity-60",
+                  "border p-2.5 text-left transition-colors",
+                  mode === "individual" ? "border-primary bg-primary/5" : "hover:bg-muted/40",
+                  (busy || queue.length > 1) && "cursor-not-allowed opacity-50",
                 )}
               >
-                <FileIcon className="size-4 text-primary" />
-                <span className="mt-1.5 block text-sm font-medium">Individual</span>
-                <span className="mt-0.5 block text-[11px] leading-snug text-muted-foreground">One file, one public page</span>
+                <span className="text-sm font-medium">Individual</span>
+                <span className="mt-0.5 block text-[11px] leading-snug text-muted-foreground">One file, one page</span>
               </button>
               <button
                 type="button"
                 onClick={() => setMode("collection")}
                 disabled={busy || !activePlan.features.collections}
                 className={cn(
-                  "rounded-lg border p-3 text-left transition-colors",
-                  mode === "collection" ? "border-primary bg-primary/5" : "hover:bg-muted/50",
-                  (busy || !activePlan.features.collections) && "cursor-not-allowed opacity-60",
+                  "border p-2.5 text-left transition-colors",
+                  mode === "collection" ? "border-primary bg-primary/5" : "hover:bg-muted/40",
+                  (busy || !activePlan.features.collections) && "cursor-not-allowed opacity-50",
                 )}
               >
-                <FolderOpen className="size-4 text-primary" />
-                <span className="mt-1.5 block text-sm font-medium">Collection</span>
-                <span className="mt-0.5 block text-[11px] leading-snug text-muted-foreground">One link for all files</span>
+                <span className="text-sm font-medium">Collection</span>
+                <span className="mt-0.5 block text-[11px] leading-snug text-muted-foreground">One link for all</span>
               </button>
             </div>
             {mode === "collection" ? (
@@ -896,29 +874,17 @@ export function DropClient({
           </div>
 
           <div className="mt-4 space-y-1.5">
-            <label htmlFor="expiration" className="label">
-              Expiration
-            </label>
-            <select
-              id="expiration"
-              value={expirationHours}
-              onChange={(event) => setExpirationHours(Number(event.target.value))}
-              className="select"
-              disabled={busy}
-            >
+            <label htmlFor="expiration" className="label">Expiration</label>
+            <select id="expiration" value={expirationHours} onChange={(event) => setExpirationHours(Number(event.target.value))} className="select" disabled={busy}>
               {activePlan.allowedExpirationHours.map((hours) => (
-                <option key={hours} value={hours}>
-                  {hoursLabel(hours)}
-                </option>
+                <option key={hours} value={hours}>{hoursLabel(hours)}</option>
               ))}
             </select>
-            <p className="hint">The public link stops working at this time. This cannot be changed later.</p>
+            <p className="hint">The public link stops working at this time. Fixed after upload.</p>
           </div>
 
           <div className="mt-4 space-y-1.5">
-            <label htmlFor="download-limit" className="label">
-              Download limit
-            </label>
+            <label htmlFor="download-limit" className="label">Download limit</label>
             <select
               id="download-limit"
               value={downloadLimit === null ? "unlimited" : String(downloadLimit)}
@@ -932,13 +898,13 @@ export function DropClient({
                 </option>
               ))}
             </select>
-            <p className="hint">Failed or unauthorized attempts do not count as downloads.</p>
+            <p className="hint">Failed or unauthorized attempts do not count.</p>
           </div>
 
-          <div className="mt-4 space-y-2">
+          <div className="mt-4 space-y-2 border-t pt-4">
             <label className="flex items-center justify-between gap-3 text-sm">
               <span className="flex items-center gap-2 font-medium">
-                <Lock className="size-4 text-muted-foreground" />
+                <Lock className="size-3.5 text-muted-foreground" />
                 Password protection
               </span>
               <input
@@ -962,24 +928,20 @@ export function DropClient({
             ) : null}
           </div>
 
-          <div className="mt-5 space-y-2 rounded-lg border bg-muted/30 p-3 text-xs">
-            <div className="flex justify-between gap-2">
-              <span className="text-muted-foreground">Files</span>
-              <span className="mono">
-                {queue.length} / {activePlan.maxFilesPerUpload}
-              </span>
+          <dl className="mt-5 divide-y border-y py-1 text-[11px]">
+            <div className="flex justify-between gap-2 py-1.5">
+              <dt className="text-muted-foreground">Files</dt>
+              <dd className="mono">{queue.length} / {activePlan.maxFilesPerUpload}</dd>
             </div>
-            <div className="flex justify-between gap-2">
-              <span className="text-muted-foreground">Total size</span>
-              <span className="mono">
-                {formatBytes(totalBytes)} / {formatBytes(maxTotal)}
-              </span>
+            <div className="flex justify-between gap-2 py-1.5">
+              <dt className="text-muted-foreground">Total size</dt>
+              <dd className="mono">{formatBytes(totalBytes)} / {formatBytes(maxTotal)}</dd>
             </div>
-            <div className="flex justify-between gap-2">
-              <span className="text-muted-foreground">Per-file limit</span>
-              <span className="mono">{formatBytes(activePlan.maxFileSizeBytes)}</span>
+            <div className="flex justify-between gap-2 py-1.5">
+              <dt className="text-muted-foreground">Per-file limit</dt>
+              <dd className="mono">{formatBytes(activePlan.maxFileSizeBytes)}</dd>
             </div>
-          </div>
+          </dl>
 
           <button
             type="button"
@@ -996,56 +958,33 @@ export function DropClient({
             className="btn btn-primary mt-4 w-full"
           >
             {phase === "initializing" ? (
-              <>
-                <Loader2 className="size-4 animate-spin" />
-                Preparing…
-              </>
+              <><Loader2 className="size-4 animate-spin" />Preparing…</>
             ) : phase === "uploading" ? (
-              <>
-                <Loader2 className="size-4 animate-spin" />
-                Uploading…
-              </>
+              <><Loader2 className="size-4 animate-spin" />Uploading…</>
             ) : phase === "completing" ? (
-              <>
-                <Loader2 className="size-4 animate-spin" />
-                Completing…
-              </>
+              <><Loader2 className="size-4 animate-spin" />Completing…</>
             ) : phase === "partial" && failedCount > 0 ? (
-              <>
-                <RotateCcw className="size-4" />
-                Retry failed ({failedCount})
-              </>
+              <><RotateCcw className="size-4" />Retry failed ({failedCount})</>
             ) : phase === "partial" ? (
-              <>
-                <CheckCircle2 className="size-4" />
-                Finish upload
-              </>
+              <><CheckCircle2 className="size-4" />Finish upload</>
             ) : (
-              <>
-                <UploadCloud className="size-4" />
-                Upload {queue.length > 0 ? pluralize(queue.length, "file") : "files"}
-              </>
+              <><UploadCloud className="size-4" />Upload {queue.length > 0 ? pluralize(queue.length, "file") : "files"}</>
             )}
           </button>
-          <p className="mt-2 text-center text-[11px] text-muted-foreground">
-            You will receive a public link and a private management link.
+          <p className="mt-2 text-center text-[10px] leading-relaxed text-muted-foreground">
+            Completion returns a public download link and a private management link.
           </p>
         </div>
 
-        <div className="card p-5">
-          <h2 className="flex items-center gap-2 text-sm font-semibold">
-            <KeyRound className="size-4 text-warning" />
+        <div className="border-t pt-4">
+          <p className="flex items-center gap-1.5 text-xs font-semibold">
+            <KeyRound className="size-3.5 text-warning" />
             Keep the private link
-          </h2>
-          <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-            After uploading, save the private management link. It lets you delete files or add more to a collection. It cannot
-            change expiration, download limits, or the password.
           </p>
-        </div>
-
-        <div className="flex items-start gap-2 text-xs text-muted-foreground">
-          <Clock3 className="mt-0.5 size-3.5 shrink-0" />
-          Expired links are blocked immediately, even before the cleanup job removes the stored object.
+          <p className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground">
+            It lets you delete files or add more to a collection. It cannot change expiration, download limits, or the
+            password.
+          </p>
         </div>
       </aside>
     </div>

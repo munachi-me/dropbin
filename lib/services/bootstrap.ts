@@ -1,15 +1,18 @@
 import type { PoolClient } from "pg";
 import { hashPassword } from "@/lib/crypto";
 import { getEnv } from "@/lib/env";
+import { Errors } from "@/lib/errors";
 import { withTransaction } from "@/lib/db";
 import { PERMISSIONS, ROLE_DEFINITIONS } from "@/lib/auth/permissions";
 import { DEFAULT_PLATFORM_SETTINGS, SETTING_KEYS } from "@/lib/services/settings";
+import { mapPlan } from "@/lib/services/plans";
+import { recordAudit } from "@/lib/services/audit";
 
 type GlobalWithBootstrap = typeof globalThis & { __dropbinBootstrap?: Promise<void> };
 
 const globalForBootstrap = globalThis as GlobalWithBootstrap;
 
-const FREE_PLAN = {
+export const FREE_PLAN = {
   slug: "free",
   name: "Free",
   description: "Share files without an account. Expiring links, password protection and collections.",
@@ -114,7 +117,13 @@ async function upsertRoleAndPermissions(client: PoolClient): Promise<Map<string,
 async function syncEntitlements(
   client: PoolClient,
   planId: string,
-  plan: typeof FREE_PLAN,
+  plan: {
+    features: Record<string, boolean>;
+    maxFileSizeBytes: number;
+    maxUploadSizeBytes: number;
+    maxFilesPerUpload: number;
+    maxCollectionSizeBytes: number;
+  },
 ): Promise<void> {
   const featureEntries = Object.entries(plan.features).map(([key, enabled]) => ({
     key,
@@ -236,6 +245,59 @@ async function runBootstrap(): Promise<void> {
       [JSON.stringify(1)],
     );
   });
+}
+
+const GUEST_PLAN_COLUMNS = `id, slug, name, description, price_cents, currency, billing_interval,
+  max_file_size_bytes, max_upload_size_bytes, max_files_per_upload, max_collection_size_bytes,
+  allowed_expiration_hours, download_limits, features, is_active, is_coming_soon, is_default, display_order`;
+
+export async function restoreGuestPlan(adminId: string | null, ipHash: string | null) {
+  const restored = await withTransaction(async (client) => {
+    await client.query("SELECT pg_advisory_xact_lock(872341)");
+    const existing = await client.query<{ id: string }>(
+      "SELECT id FROM plans WHERE slug = 'free' FOR UPDATE",
+    );
+    let planId = existing.rows[0]?.id;
+
+    if (!planId) {
+      await client.query("UPDATE plans SET is_default = false WHERE is_default = true");
+      await insertPlan(client, FREE_PLAN);
+      const inserted = await client.query<{ id: string }>(
+        "SELECT id FROM plans WHERE slug = 'free'",
+      );
+      planId = inserted.rows[0]?.id;
+    } else {
+      await client.query(
+        "UPDATE plans SET is_default = false WHERE is_default = true AND id <> $1",
+        [planId],
+      );
+      await client.query(
+        `UPDATE plans
+         SET is_active = true, is_coming_soon = false, price_cents = 0, is_default = true
+         WHERE id = $1`,
+        [planId],
+      );
+    }
+
+    if (!planId) throw Errors.internal("The Free guest plan could not be restored.");
+    const row = await client.query<Parameters<typeof mapPlan>[0]>(
+      `SELECT ${GUEST_PLAN_COLUMNS} FROM plans WHERE id = $1`,
+      [planId],
+    );
+    const record = mapPlan(row.rows[0]);
+    await syncEntitlements(client, record.id, record);
+    return record;
+  });
+
+  await recordAudit({
+    adminId,
+    action: "plan.guest_restored",
+    targetType: "plan",
+    targetId: restored.id,
+    metadata: { slug: restored.slug, name: restored.name },
+    ipHash,
+  });
+  return restored;
 }
 
 export async function ensureBootstrap(): Promise<void> {

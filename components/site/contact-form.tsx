@@ -40,7 +40,7 @@ export function ContactForm() {
 
   if (sent) {
     return (
-      <div className="card p-8 text-center">
+      <div className="border bg-card p-7 sm:p-8">
         <div className="mx-auto grid size-12 place-items-center rounded-full bg-success/10 text-success">
           <CheckCircle2 className="size-6" />
         </div>
@@ -56,9 +56,9 @@ export function ContactForm() {
   }
 
   return (
-    <form onSubmit={onSubmit} className="card space-y-4 p-6">
+    <form onSubmit={onSubmit} className="border bg-card p-5 sm:p-7 space-y-5">
       {error ? (
-        <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+        <div role="alert" className="border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
           {error}
         </div>
       ) : null}

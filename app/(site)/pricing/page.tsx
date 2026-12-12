@@ -1,8 +1,9 @@
 import Link from "next/link";
-import { ArrowRight, Info } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { PageHero } from "@/components/site/page-hero";
 import { PlanCard } from "@/components/site/plan-card";
 import { listPublicPlans } from "@/lib/services/plans";
+import { formatBytes, hoursLabel } from "@/lib/utils";
 import type { PlanRecord } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -17,12 +18,15 @@ export default async function PricingPage() {
     failed = true;
   }
 
+  const free = plans.find((plan) => plan.slug === "free" && plan.priceCents === 0) ?? plans.find((plan) => plan.priceCents === 0);
+  const otherPlans = plans.filter((plan) => plan.id !== free?.id);
+
   return (
     <>
       <PageHero
         eyebrow="Pricing"
-        title="Plans that match how much you send"
-        description="Every plan is a live database record configured by the platform administrator. Limits and features shown here come from those records."
+        title="The guest plan comes first."
+        description="Plans are live database records configured by the platform operator. The free guest plan is usable immediately; paid plans are shown for planning only because checkout is not enabled."
       >
         <Link href="/drop" className="btn btn-primary">
           Upload with the free plan
@@ -30,41 +34,104 @@ export default async function PricingPage() {
         </Link>
       </PageHero>
 
-      <div className="container-page py-16 sm:py-20">
+      <div className="container-wide py-12 sm:py-16">
         {failed ? (
-          <div className="card mx-auto max-w-xl p-8 text-center">
-            <h2 className="font-semibold">Pricing is temporarily unavailable</h2>
-            <p className="mt-2 text-sm text-muted-foreground">
-              The plan records could not be loaded. You can still use the upload page with the default guest plan.
+          <div className="mx-auto max-w-xl border p-7">
+            <p className="eyebrow">Plans unavailable</p>
+            <h2 className="mt-2 text-lg font-semibold">The plan records could not be loaded.</h2>
+            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+              The upload service may also be unavailable. Try again shortly, or contact the operator if the problem
+              continues.
             </p>
-            <Link href="/drop" className="btn btn-primary mt-5">
-              Go to upload
-            </Link>
+            <div className="mt-5 flex gap-2">
+              <Link href="/pricing" className="btn btn-primary">Try again</Link>
+              <Link href="/contact" className="btn btn-secondary">Contact</Link>
+            </div>
           </div>
         ) : plans.length === 0 ? (
-          <div className="card mx-auto max-w-xl p-8 text-center">
-            <h2 className="font-semibold">No public plans are configured yet</h2>
-            <p className="mt-2 text-sm text-muted-foreground">
-              The administrator has not published any plans. Check back soon, or contact us for access.
+          <div className="mx-auto max-w-xl border p-7">
+            <p className="eyebrow">No public plans</p>
+            <h2 className="mt-2 text-lg font-semibold">The operator has not published a plan yet.</h2>
+            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+              Guest uploads require an eligible free plan. Check back later or contact the operator.
             </p>
-            <Link href="/contact" className="btn btn-secondary mt-5">
-              Contact us
-            </Link>
+            <Link href="/contact" className="btn btn-secondary mt-5">Contact the operator</Link>
           </div>
         ) : (
           <>
-            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {plans.map((plan) => (
-                <PlanCard key={plan.id} plan={plan} featured={plan.isDefault} />
-              ))}
-            </div>
-            <div className="mx-auto mt-8 flex max-w-3xl items-start gap-3 rounded-xl border bg-muted/40 p-4 text-sm text-muted-foreground">
-              <Info className="mt-0.5 size-4 shrink-0 text-primary" />
-              <p>
-                Paid checkout is not enabled in this deployment. Free plans can be used immediately. For a paid plan, use the
-                contact form so an administrator can discuss access. No payment is collected on this site.
-              </p>
-            </div>
+            {free ? (
+              <section className="grid border-y lg:grid-cols-[0.35fr_1fr]">
+                <div className="border-b bg-muted/30 p-5 sm:p-7 lg:border-b-0 lg:border-r">
+                  <p className="eyebrow">Start here</p>
+                  <h2 className="display mt-3 text-4xl">{free.name}</h2>
+                  <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{free.description}</p>
+                  <p className="mt-5 text-3xl font-semibold tracking-tight">Free</p>
+                  <Link href="/drop" className="btn btn-primary mt-5 w-full">
+                    Upload now
+                    <ArrowRight className="size-4" />
+                  </Link>
+                </div>
+                <dl className="grid sm:grid-cols-2">
+                  {[
+                    ["Per file", formatBytes(free.maxFileSizeBytes)],
+                    ["Per upload", formatBytes(free.maxUploadSizeBytes)],
+                    ["Files per upload", String(free.maxFilesPerUpload)],
+                    ["Collection limit", formatBytes(free.maxCollectionSizeBytes)],
+                    ["Expiration options", free.allowedExpirationHours.map(hoursLabel).join(", ")],
+                    ["Download limits", free.downloadLimits.map((limit) => (limit === 0 ? "Unlimited" : String(limit))).join(", ")],
+                  ].map(([label, value], index) => (
+                    <div key={label} className={index % 2 === 0 ? "border-b p-5 sm:border-r sm:p-6" : "border-b p-5 sm:p-6"}>
+                      <dt className="eyebrow">{label}</dt>
+                      <dd className="mt-2 text-sm font-medium leading-relaxed">{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </section>
+            ) : null}
+
+            {otherPlans.length > 0 ? (
+              <section className="pt-12 sm:pt-16">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+                  <div>
+                    <p className="eyebrow">More capacity</p>
+                    <h2 className="display mt-3 text-3xl sm:text-4xl">Plans for larger handoffs.</h2>
+                  </div>
+                  <p className="max-w-md text-sm leading-relaxed text-muted-foreground">
+                    Paid checkout is not implemented. Use the contact form to ask the operator about access; no payment is
+                    collected on this site.
+                  </p>
+                </div>
+                <div className="mt-8 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                  {otherPlans.map((plan) => (
+                    <PlanCard key={plan.id} plan={plan} featured={plan.isDefault} />
+                  ))}
+                </div>
+              </section>
+            ) : null}
+
+            <section className="mt-12 grid gap-8 border-t pt-8 sm:mt-16 lg:grid-cols-[0.5fr_1fr] lg:gap-16">
+              <div>
+                <p className="eyebrow">Plan rules</p>
+                <h2 className="mt-3 text-xl font-semibold tracking-tight">The limits are server-side.</h2>
+                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                  A plan can restrict file size, upload size, collection size, file count, expiration options, download
+                  limits, and features. Changing a plan does not retroactively change an existing upload.
+                </p>
+              </div>
+              <div className="divide-y border-y">
+                {[
+                  ["Free plan", "No registration and no payment. Use the upload page immediately."],
+                  ["Paid plan", "Displayed when configured. Checkout is not enabled in this deployment."],
+                  ["Coming soon", "Visible for planning. The upload page will not accept it until it is active."],
+                  ["Existing uploads", "Original expiry, limits, password, and sharing mode stay fixed."],
+                ].map(([title, text]) => (
+                  <div key={title} className="grid gap-1 py-4 sm:grid-cols-[0.35fr_1fr] sm:gap-6">
+                    <h3 className="text-sm font-medium">{title}</h3>
+                    <p className="text-sm leading-relaxed text-muted-foreground">{text}</p>
+                  </div>
+                ))}
+              </div>
+            </section>
           </>
         )}
       </div>

@@ -3,6 +3,26 @@ import { config } from "dotenv";
 config({ path: ".env.local", quiet: true });
 config({ path: ".env", quiet: true });
 
+for (const key of [
+  "DATABASE_URL",
+  "DATABASE_URL_POOLED",
+  "TEST_DATABASE_URL",
+  "AWS_ENDPOINT_URL_S3",
+  "AWS_ACCESS_KEY_ID",
+  "AWS_SECRET_ACCESS_KEY",
+  "AWS_REGION",
+  "S3_BUCKET",
+  "TEST_S3_BUCKET",
+  "NEXT_PUBLIC_APP_URL",
+  "CRON_SECRET",
+  "ADMIN_SESSION_SECRET",
+  "ADMIN_USERNAME",
+  "ADMIN_PASSWORD",
+]) {
+  const value = process.env[key];
+  if (value) process.env[key] = value.trim();
+}
+
 (process.env as Record<string, string>).NODE_ENV = "test";
 process.env.DATABASE_URL =
   process.env.TEST_DATABASE_URL ?? "postgres://dropbin:dropbin@localhost:5432/dropbin_test";

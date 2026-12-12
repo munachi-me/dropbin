@@ -2,19 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import {
-  AlertTriangle,
-  ArrowUpRight,
-  CheckCircle2,
-  ExternalLink,
-  Files,
-  FolderOpen,
-  KeyRound,
-  Link2,
-  QrCode,
-  RefreshCw,
-  ShieldAlert,
-} from "lucide-react";
+import { AlertTriangle, ArrowUpRight, ExternalLink, KeyRound, Link2, QrCode, RefreshCw } from "lucide-react";
 import { CopyButton } from "@/components/ui/copy-button";
 import { QrCode as QrCodeCanvas } from "@/components/ui/qr-code";
 import { formatBytes, formatDate } from "@/lib/utils";
@@ -49,142 +37,140 @@ export function UploadComplete({
   const totalBytes = result.files.reduce((sum, file) => sum + file.size, 0);
 
   return (
-    <div className="mx-auto max-w-3xl animate-slide-up">
-      <div className="text-center">
-        <div className="mx-auto grid size-14 place-items-center rounded-full bg-success/10 text-success">
-          <CheckCircle2 className="size-7" />
-        </div>
-        <h1 className="mt-4 text-3xl font-semibold tracking-tight">Your upload is ready</h1>
-        <p className="mx-auto mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">
-          Two links were created. The public link is for recipients. The private management link is only for you.
+    <div className="mx-auto max-w-4xl animate-slide-up">
+      <div className="border-b pb-6">
+        <p className="eyebrow">Upload complete</p>
+        <h1 className="display mt-2 text-4xl sm:text-5xl">Two links. Different jobs.</h1>
+        <p className="mt-3 max-w-2xl text-sm leading-relaxed text-muted-foreground">
+          Send the public link to recipients. Save the private management link for yourself. The management link will not
+          be shown again.
         </p>
       </div>
 
-      <section className="mt-8 overflow-hidden rounded-2xl border border-primary/30 bg-primary/5">
-        <div className="flex flex-col gap-3 border-b border-primary/20 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+      <section className="border-b py-6">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
-            <span className="grid size-9 place-items-center rounded-lg bg-primary text-primary-foreground">
-              <Link2 className="size-4.5" />
+            <span className="grid size-8 place-items-center rounded-[3px] bg-primary text-primary-foreground">
+              <Link2 className="size-4" />
             </span>
             <div>
-              <h2 className="font-semibold">Public download link</h2>
-              <p className="text-xs text-muted-foreground">Share this with recipients</p>
+              <p className="eyebrow text-primary">01 / Public download link</p>
+              <h2 className="mt-0.5 text-lg font-semibold">For recipients</h2>
             </div>
           </div>
           <span className="badge badge-primary self-start sm:self-auto">{mode === "collection" ? "Collection" : "Single file"}</span>
         </div>
-        <div className="p-5">
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <input
-              readOnly
-              value={primary?.url ?? ""}
-              className="input mono flex-1 text-xs"
-              aria-label="Public download link"
-              onFocus={(event) => event.currentTarget.select()}
-            />
-            <div className="flex gap-2">
-              <CopyButton value={primary?.url ?? ""} label="Copy link" />
-              <button type="button" className="btn btn-secondary" onClick={() => setShowQr((value) => !value)}>
-                <QrCode className="size-4" />
-                QR code
-              </button>
-            </div>
-          </div>
-          {primary ? (
-            <Link href={`/s/${primary.token}`} target="_blank" className="link mt-3 inline-flex items-center gap-1.5 text-sm">
-              Open public page
-              <ExternalLink className="size-3.5" />
-            </Link>
-          ) : null}
-          {showQr && primary ? (
-            <div className="mt-4 flex flex-col items-start gap-3 rounded-xl border bg-background p-4 sm:flex-row sm:items-center">
-              <QrCodeCanvas value={primary.url} />
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                Scan to open the public download page. The QR code contains the same public link shown above.
-              </p>
-            </div>
-          ) : null}
 
-          <div className="mt-5 grid gap-3 border-t pt-4 text-sm sm:grid-cols-3">
-            <div>
-              <p className="text-xs text-muted-foreground">Files</p>
-              <p className="mt-0.5 font-medium">{result.files.length}</p>
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground">Total size</p>
-              <p className="mt-0.5 font-medium">{formatBytes(totalBytes)}</p>
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground">Available until</p>
-              <p className="mt-0.5 font-medium">{formatDate(result.expiresAt)}</p>
-            </div>
+        <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+          <input
+            readOnly
+            value={primary?.url ?? ""}
+            className="input mono flex-1 text-xs"
+            aria-label="Public download link"
+            onFocus={(event) => event.currentTarget.select()}
+          />
+          <div className="flex gap-2">
+            <CopyButton value={primary?.url ?? ""} label="Copy link" />
+            <button type="button" className="btn btn-secondary" onClick={() => setShowQr((value) => !value)}>
+              <QrCode className="size-4" />
+              QR code
+            </button>
           </div>
-          <div className="mt-4 flex flex-wrap gap-2 text-xs text-muted-foreground">
-            <span className="badge badge-muted">Plan: {planName}</span>
-            <span className="badge badge-muted">
-              {downloadLimit === null ? "Unlimited downloads" : `${downloadLimit} download${downloadLimit === 1 ? "" : "s"}`}
-            </span>
-            {passwordProtected ? <span className="badge badge-muted">Password protected</span> : null}
-          </div>
-
-          <ul className="mt-4 space-y-2">
-            {result.files.map((file) => (
-              <li key={file.id} className="flex items-center gap-2 rounded-lg border bg-background/70 px-3 py-2 text-sm">
-                <Files className="size-3.5 shrink-0 text-muted-foreground" />
-                <span className="min-w-0 flex-1 truncate">{file.name}</span>
-                <span className="shrink-0 text-xs text-muted-foreground">{formatBytes(file.size)}</span>
-              </li>
-            ))}
-          </ul>
         </div>
-      </section>
-
-      <section className="mt-5 overflow-hidden rounded-2xl border border-warning/40 bg-warning/5">
-        <div className="flex flex-col gap-3 border-b border-warning/25 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-3">
-            <span className="grid size-9 place-items-center rounded-lg bg-warning text-warning-foreground">
-              <KeyRound className="size-4.5" />
-            </span>
-            <div>
-              <h2 className="font-semibold">Private management link</h2>
-              <p className="text-xs text-muted-foreground">Save this link. It is not shown again.</p>
-            </div>
-          </div>
-          <span className="badge badge-warning self-start sm:self-auto">Private</span>
-        </div>
-        <div className="p-5">
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <input
-              readOnly
-              value={manageUrl}
-              className="input mono flex-1 text-xs"
-              aria-label="Private management link"
-              onFocus={(event) => event.currentTarget.select()}
-            />
-            <div className="flex gap-2">
-              <CopyButton value={manageUrl} label="Copy management link" />
-              <Link href={manageUrl} className="btn btn-secondary">
-                Open
-                <ArrowUpRight className="size-4" />
-              </Link>
-            </div>
-          </div>
-          <div className="mt-4 flex items-start gap-2.5 rounded-lg border border-warning/30 bg-background/70 p-3">
-            <ShieldAlert className="mt-0.5 size-4 shrink-0 text-warning" />
+        {primary ? (
+          <Link href={`/${primary.kind === "collection" ? "c" : "s"}/${primary.token}`} target="_blank" className="mt-3 inline-flex items-center gap-1.5 text-sm font-medium underline decoration-border underline-offset-4 hover:decoration-primary">
+            Open public page
+            <ExternalLink className="size-3.5" />
+          </Link>
+        ) : null}
+        {showQr && primary ? (
+          <div className="mt-4 flex flex-col items-start gap-3 border bg-muted/20 p-4 sm:flex-row sm:items-center">
+            <QrCodeCanvas value={primary.url} />
             <p className="text-xs leading-relaxed text-muted-foreground">
-              This private link lets you manage your uploaded files. You can delete files or add more files to the collection,
-              but you cannot change the original upload settings. It expires on{" "}
-              <span className="font-medium text-foreground">{formatDate(result.managementExpiresAt)}</span>.
+              Scan to open the public download page. The QR code contains the same public link shown above.
             </p>
           </div>
-          <div className="mt-3 flex items-start gap-2 text-xs text-muted-foreground">
-            <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warning" />
-            Anyone with this link can delete files or add files. Do not send it to recipients.
+        ) : null}
+
+        <dl className="mt-5 grid border-y text-sm sm:grid-cols-3">
+          <div className="border-b px-0 py-3 sm:border-b-0 sm:border-r sm:pr-4">
+            <dt className="eyebrow">Files</dt>
+            <dd className="mt-1 font-medium">{result.files.length}</dd>
           </div>
+          <div className="border-b px-0 py-3 sm:border-b-0 sm:border-r sm:px-4">
+            <dt className="eyebrow">Total size</dt>
+            <dd className="mt-1 font-medium">{formatBytes(totalBytes)}</dd>
+          </div>
+          <div className="py-3 sm:pl-4">
+            <dt className="eyebrow">Available until</dt>
+            <dd className="mt-1 font-medium">{formatDate(result.expiresAt)}</dd>
+          </div>
+        </dl>
+
+        <div className="mt-3 flex flex-wrap gap-2 text-[11px] text-muted-foreground">
+          <span className="badge badge-muted">Plan: {planName}</span>
+          <span className="badge badge-muted">
+            {downloadLimit === null ? "Unlimited downloads" : `${downloadLimit} download${downloadLimit === 1 ? "" : "s"}`}
+          </span>
+          {passwordProtected ? <span className="badge badge-muted">Password protected</span> : null}
         </div>
+
+        <ul className="mt-4 divide-y border-y">
+          {result.files.map((file) => (
+            <li key={file.id} className="flex items-center gap-3 py-2.5 text-sm">
+              <span className="mono w-9 text-[9px] text-muted-foreground">{(file.name.split(".").pop() ?? "file").slice(0, 4).toUpperCase()}</span>
+              <span className="min-w-0 flex-1 truncate">{file.name}</span>
+              <span className="mono text-[10px] text-muted-foreground">{formatBytes(file.size)}</span>
+            </li>
+          ))}
+        </ul>
       </section>
 
-      <div className="mt-7 flex flex-wrap items-center justify-center gap-2">
+      <section className="border-b py-6">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-3">
+            <span className="grid size-8 place-items-center rounded-[3px] bg-warning text-warning-foreground">
+              <KeyRound className="size-4" />
+            </span>
+            <div>
+              <p className="eyebrow text-warning">02 / Private management link</p>
+              <h2 className="mt-0.5 text-lg font-semibold">Only for you</h2>
+            </div>
+          </div>
+          <span className="badge badge-warning self-start sm:self-auto">Do not share</span>
+        </div>
+
+        <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+          <input
+            readOnly
+            value={manageUrl}
+            className="input mono flex-1 text-xs"
+            aria-label="Private management link"
+            onFocus={(event) => event.currentTarget.select()}
+          />
+          <div className="flex gap-2">
+            <CopyButton value={manageUrl} label="Copy management link" />
+            <Link href={manageUrl} className="btn btn-secondary">
+              Open
+              <ArrowUpRight className="size-4" />
+            </Link>
+          </div>
+        </div>
+
+        <div className="mt-4 border-l-2 border-warning bg-warning/5 px-4 py-3">
+          <p className="text-sm leading-relaxed text-muted-foreground">
+            This private link lets you manage your uploaded files. You can delete files or add more files to the collection,
+            but you cannot change the original upload settings. It expires on{" "}
+            <span className="font-medium text-foreground">{formatDate(result.managementExpiresAt)}</span>.
+          </p>
+        </div>
+        <p className="mt-3 flex items-start gap-2 text-xs text-muted-foreground">
+          <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warning" />
+          Anyone with this link can delete files or add files. Do not send it to recipients.
+        </p>
+      </section>
+
+      <div className="mt-6 flex flex-wrap items-center gap-2">
         <button type="button" onClick={onReset} className="btn btn-primary">
           <RefreshCw className="size-4" />
           Upload something else
@@ -192,14 +178,12 @@ export function UploadComplete({
         <Link href="/" className="btn btn-secondary">
           Back to home
         </Link>
+        {mode === "collection" ? (
+          <span className="ml-auto text-xs text-muted-foreground">
+            The public collection link will show files added later.
+          </span>
+        ) : null}
       </div>
-
-      {mode === "collection" ? (
-        <p className="mt-4 flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
-          <FolderOpen className="size-3.5" />
-          The public collection link will show files added later from the management page.
-        </p>
-      ) : null}
     </div>
   );
 }

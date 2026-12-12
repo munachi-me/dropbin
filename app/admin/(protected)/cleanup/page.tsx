@@ -29,7 +29,7 @@ export default async function AdminCleanupPage() {
         <StatCard label="Failed jobs" value={overview.counts.failed} icon={<Trash2 className="size-4" />} tone="danger" />
       </div>
 
-      <section className="card p-5">
+      <section className="border p-5">
         <h2 className="text-sm font-semibold">Last cleanup run</h2>
         {overview.lastRun ? (
           <div className="mt-3 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-5">
@@ -58,7 +58,7 @@ export default async function AdminCleanupPage() {
             {overview.lastRun.error ? (
               <div className="sm:col-span-2 lg:col-span-5">
                 <p className="text-xs text-muted-foreground">Error</p>
-                <p className="mt-1 rounded-lg border border-destructive/30 bg-destructive/5 p-2 text-xs text-destructive">{overview.lastRun.error}</p>
+                <p className="mt-1 rounded-[3px] border border-destructive/30 bg-destructive/5 p-2 text-xs text-destructive">{overview.lastRun.error}</p>
               </div>
             ) : null}
           </div>
@@ -67,7 +67,7 @@ export default async function AdminCleanupPage() {
         )}
       </section>
 
-      <section className="card overflow-hidden">
+      <section className="border overflow-hidden">
         <div className="border-b px-4 py-3">
           <h2 className="text-sm font-semibold">Failed deletion jobs</h2>
           <p className="text-xs text-muted-foreground">Metadata is retained so storage deletion can be retried safely.</p>
@@ -111,7 +111,7 @@ export default async function AdminCleanupPage() {
         )}
       </section>
 
-      <section className="card overflow-hidden">
+      <section className="border overflow-hidden">
         <div className="border-b px-4 py-3">
           <h2 className="text-sm font-semibold">Recent cleanup runs</h2>
         </div>

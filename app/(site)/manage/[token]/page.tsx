@@ -23,8 +23,8 @@ export default async function ManagePage({ params }: { params: Promise<{ token: 
         : "This management link could not be opened. Check the link and try again.";
     return (
       <div className="container-page py-16">
-        <div className="card mx-auto max-w-lg p-8 text-center">
-          <div className="mx-auto grid size-12 place-items-center rounded-full bg-warning/10 text-warning">
+        <div className="mx-auto max-w-lg border p-7 text-center sm:p-8">
+          <div className="mx-auto grid size-10 place-items-center rounded-[3px] bg-warning/10 text-warning">
             <KeyRound className="size-6" />
           </div>
           <h1 className="mt-4 text-xl font-semibold tracking-tight">Management link unavailable</h1>

@@ -1,4 +1,4 @@
-import { PageHero } from "@/components/site/page-hero";
+import { LegalPage } from "@/components/site/legal-page";
 
 export const metadata = { title: "Privacy" };
 
@@ -60,29 +60,12 @@ const sections = [
 
 export default function PrivacyPage() {
   return (
-    <>
-      <PageHero
-        eyebrow="Privacy"
-        title="What DropBin stores, and why"
-        description="A plain description of the application's data handling. No third-party analytics or advertising scripts are included."
-      />
-      <div className="container-page max-w-3xl py-16">
-        <p className="text-sm text-muted-foreground">Last updated: 12 December 2026</p>
-        <div className="mt-8 space-y-9">
-          {sections.map((section) => (
-            <section key={section.title}>
-              <h2 className="text-xl font-semibold">{section.title}</h2>
-              <div className="mt-2 space-y-3">
-                {section.body.map((paragraph) => (
-                  <p key={paragraph} className="text-sm leading-relaxed text-muted-foreground">
-                    {paragraph}
-                  </p>
-                ))}
-              </div>
-            </section>
-          ))}
-        </div>
-      </div>
-    </>
+    <LegalPage
+      eyebrow="Privacy"
+      title="What DropBin stores, and why."
+      description="A plain description of the application's data handling. No third-party analytics or advertising scripts are included."
+      updated="12 December 2026"
+      sections={sections}
+    />
   );
 }

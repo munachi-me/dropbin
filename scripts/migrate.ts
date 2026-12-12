@@ -3,11 +3,12 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { Client } from "pg";
 
+if (process.env.ENV_FILE) config({ path: process.env.ENV_FILE });
 config({ path: ".env.local" });
 config({ path: ".env" });
 
 async function main() {
-  const connectionString = process.env.DATABASE_URL;
+  const connectionString = process.env.DATABASE_URL?.trim();
   if (!connectionString) throw new Error("DATABASE_URL is required for migrations.");
   const client = new Client({ connectionString });
   await client.connect();

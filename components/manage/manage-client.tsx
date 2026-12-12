@@ -414,7 +414,7 @@ export function ManageClient({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-7">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <div className="flex flex-wrap items-center gap-2">
@@ -425,7 +425,7 @@ export function ManageClient({
             {session.publicLinkExpired ? <span className="badge badge-danger">Public link expired</span> : null}
             {session.collection ? <span className="badge badge-muted">Collection</span> : <span className="badge badge-muted">Single file</span>}
           </div>
-          <h1 className="mt-3 text-balance text-2xl font-semibold tracking-tight sm:text-3xl">
+          <h1 className="display mt-3 text-balance text-4xl sm:text-5xl">
             {session.collection?.name ?? session.files[0]?.name ?? "Upload management"}
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -442,7 +442,7 @@ export function ManageClient({
         </div>
       </div>
 
-      <div className="flex items-start gap-2.5 rounded-xl border border-warning/30 bg-warning/5 p-4 text-sm text-muted-foreground">
+      <div className="flex items-start gap-3 border-l-2 border-warning bg-warning/5 px-4 py-3 text-sm text-muted-foreground">
         <ShieldAlert className="mt-0.5 size-4 shrink-0 text-warning" />
         <p>
           This private link lets you manage your uploaded files. You can delete files or add more files to the collection, but
@@ -450,9 +450,9 @@ export function ManageClient({
         </p>
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-[1.35fr_0.65fr]">
-        <div className="space-y-5">
-          <section className="card overflow-hidden">
+      <div className="grid gap-8 lg:grid-cols-[1.4fr_0.6fr] lg:gap-12">
+        <div className="space-y-8">
+          <section className="border">
             <div className="flex items-center justify-between gap-3 border-b bg-muted/30 px-4 py-3">
               <div>
                 <h2 className="text-sm font-semibold">Files</h2>
@@ -469,7 +469,7 @@ export function ManageClient({
             </div>
 
             {deleteError ? (
-              <div role="alert" className="m-4 flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
+              <div role="alert" className="m-4 flex items-start gap-2 rounded-[3px] border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
                 <AlertCircle className="mt-0.5 size-4 shrink-0" />
                 {deleteError}
               </div>
@@ -495,7 +495,7 @@ export function ManageClient({
                       className="size-4 shrink-0 rounded border-input accent-primary"
                       aria-label={`Select ${file.name}`}
                     />
-                    <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
+                    <span className="grid size-9 shrink-0 place-items-center rounded-[3px] bg-muted text-muted-foreground">
                       <FileIcon className="size-4" />
                     </span>
                     <div className="min-w-0 flex-1">
@@ -535,7 +535,7 @@ export function ManageClient({
             </div>
           </section>
 
-          <section className="card overflow-hidden">
+          <section className="border">
             <div className="border-b bg-muted/30 px-4 py-3">
               <h2 className="flex items-center gap-2 text-sm font-semibold">
                 <Plus className="size-4 text-primary" />
@@ -547,7 +547,7 @@ export function ManageClient({
             </div>
             <div className="p-4">
               {!session.canAddFiles ? (
-                <div className="rounded-lg border border-dashed p-5 text-center">
+                <div className="rounded-[3px] border border-dashed p-5 text-center">
                   <Lock className="mx-auto size-5 text-muted-foreground" />
                   <p className="mt-2 text-sm font-medium">Adding files is not available</p>
                   <p className="mt-1 text-xs text-muted-foreground">{session.addFilesBlockedReason ?? "This upload cannot receive more files."}</p>
@@ -555,7 +555,7 @@ export function ManageClient({
               ) : (
                 <div className="space-y-3">
                   {addError ? (
-                    <div role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
+                    <div role="alert" className="flex items-start gap-2 rounded-[3px] border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
                       <AlertCircle className="mt-0.5 size-4 shrink-0" />
                       {addError}
                     </div>
@@ -579,7 +579,7 @@ export function ManageClient({
                       if (!addBusy && event.dataTransfer.files.length) addFiles(event.dataTransfer.files);
                     }}
                     className={cn(
-                      "grid cursor-pointer place-items-center rounded-xl border-2 border-dashed p-6 text-center transition-colors",
+                      "grid cursor-pointer place-items-center rounded-[3px] border border-dashed p-6 text-center transition-colors",
                       dragging ? "border-primary bg-primary/5" : "hover:border-primary/50 hover:bg-muted/30",
                       addBusy && "pointer-events-none opacity-70",
                     )}
@@ -602,7 +602,7 @@ export function ManageClient({
                   </div>
 
                   {addQueue.length > 0 ? (
-                    <div className="overflow-hidden rounded-xl border">
+                    <div className="overflow-hidden rounded-[3px] border">
                       <div className="flex items-center justify-between border-b bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
                         <span>
                           {addQueue.length} {addQueue.length === 1 ? "file" : "files"} · {formatBytes(addBytes)}
@@ -686,8 +686,8 @@ export function ManageClient({
           </section>
         </div>
 
-        <aside className="space-y-5">
-          <section className="card p-5">
+        <aside className="space-y-8">
+          <section className="border p-4">
             <h2 className="flex items-center gap-2 text-sm font-semibold">
               <Link2 className="size-4 text-primary" />
               Public download link
@@ -699,7 +699,7 @@ export function ManageClient({
                 {publicLinks.map((link) => {
                   const url = normalizeUrl(link.url, origin);
                   return (
-                    <div key={link.id} className="rounded-lg border bg-muted/20 p-3">
+                    <div key={link.id} className="rounded-[3px] border bg-muted/20 p-3">
                       <div className="flex items-center justify-between gap-2">
                         <span className="badge badge-muted">{link.kind === "collection" ? "Collection" : "File"}</span>
                         <span className={cn("badge", link.status === "active" ? "badge-success" : "badge-warning")}>{link.status}</span>
@@ -727,7 +727,7 @@ export function ManageClient({
             )}
           </section>
 
-          <section className="card p-5">
+          <section className="border p-4">
             <h2 className="flex items-center gap-2 text-sm font-semibold">
               <Lock className="size-4 text-muted-foreground" />
               Original settings
@@ -754,13 +754,13 @@ export function ManageClient({
                 <dd className="text-right font-medium">{formatDate(session.managementExpiresAt)}</dd>
               </div>
             </dl>
-            <div className="mt-3 rounded-lg border bg-muted/30 p-3 text-[11px] leading-relaxed text-muted-foreground">
+            <div className="mt-3 rounded-[3px] border bg-muted/30 p-3 text-[11px] leading-relaxed text-muted-foreground">
               These settings were fixed when the upload completed. This page cannot change expiration, download limits,
               password protection, or sharing mode.
             </div>
           </section>
 
-          <section className="card p-5">
+          <section className="border p-4">
             <h2 className="flex items-center gap-2 text-sm font-semibold">
               <Download className="size-4 text-muted-foreground" />
               Usage

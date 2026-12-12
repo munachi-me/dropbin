@@ -1,17 +1,5 @@
 import Link from "next/link";
-import {
-  AlertTriangle,
-  ArrowUpRight,
-  Download,
-  FileClock,
-  Files,
-  FolderOpen,
-  HardDrive,
-  ShieldAlert,
-  Trash2,
-  UploadCloud,
-  Users,
-} from "lucide-react";
+import { ArrowUpRight, Download, Files, FolderOpen, HardDrive, ShieldAlert, Trash2, UploadCloud } from "lucide-react";
 import { AdminPageHeader, StatCard, StatusBadge } from "@/components/admin/ui";
 import { TrendChart } from "@/components/admin/trend-chart";
 import { requirePageAdmin } from "@/lib/auth/admin";
@@ -35,10 +23,11 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
   const data = await getDashboardData();
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-7">
       <AdminPageHeader
-        title={`Welcome back, ${admin.displayName ?? admin.username}`}
-        description="Live platform activity from DropBin's application records."
+        title={`Platform overview`}
+        eyebrow="Dashboard"
+        description={`Live records for ${admin.displayName ?? admin.username}. No synthetic metrics.`}
         actions={
           <Link href="/admin/files" className="btn btn-secondary btn-sm">
             <Files className="size-3.5" />
@@ -48,104 +37,112 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
       />
 
       {denied ? (
-        <div className="flex items-center gap-2 rounded-xl border border-warning/30 bg-warning/5 p-3 text-sm text-warning">
+        <div className="flex items-center gap-2 border-l-2 border-warning bg-warning/5 px-3 py-2 text-sm text-warning">
           <ShieldAlert className="size-4" />
           Your role does not include access to that section.
         </div>
       ) : null}
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="Total uploads" value={data.stats.totalUploads} icon={<UploadCloud className="size-4" />} hint="Completed upload sessions" href="/admin/uploads" />
-        <StatCard label="Active files" value={data.stats.activeFiles} icon={<Files className="size-4" />} hint="Available for download" href="/admin/files?status=active" />
-        <StatCard label="Active collections" value={data.stats.activeCollections} icon={<FolderOpen className="size-4" />} hint="With at least one active file" href="/admin/collections" />
-        <StatCard label="Total downloads" value={data.stats.totalDownloads} icon={<Download className="size-4" />} hint="Recorded successful downloads" />
-        <StatCard label="Storage used" value={formatBytes(data.stats.storageUsed)} icon={<HardDrive className="size-4" />} hint="Active file objects" />
-        <StatCard label="Expired files" value={data.stats.expiredFiles} icon={<FileClock className="size-4" />} tone="warning" hint="Blocked from download immediately" href="/admin/files?status=expired" />
-        <StatCard label="Deleted files" value={data.stats.deletedFiles} icon={<Trash2 className="size-4" />} hint="Retained as audit records" href="/admin/files?status=deleted" />
+      <section className="grid gap-x-8 gap-y-6 border-y py-5 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard label="Total uploads" value={data.stats.totalUploads} hint="Completed sessions" href="/admin/uploads" />
+        <StatCard label="Active files" value={data.stats.activeFiles} hint="Available for download" href="/admin/files?status=active" />
+        <StatCard label="Active collections" value={data.stats.activeCollections} hint="With active files" href="/admin/collections" />
+        <StatCard label="Total downloads" value={data.stats.totalDownloads} hint="Successful events" />
+        <StatCard label="Storage used" value={formatBytes(data.stats.storageUsed)} hint="Active objects" />
+        <StatCard label="Expired files" value={data.stats.expiredFiles} tone="warning" hint="Blocked immediately" href="/admin/files?status=expired" />
+        <StatCard label="Deleted files" value={data.stats.deletedFiles} hint="Audit records retained" href="/admin/files?status=deleted" />
         <StatCard
           label="Deletion issues"
           value={`${data.stats.pendingDeletions} / ${data.stats.failedDeletions}`}
-          icon={<AlertTriangle className="size-4" />}
           tone={data.stats.failedDeletions > 0 ? "danger" : "default"}
-          hint="Pending / failed cleanup jobs"
+          hint="Pending / failed jobs"
           href="/admin/cleanup"
         />
-      </div>
+      </section>
 
-      <div className="grid gap-5 xl:grid-cols-[1.5fr_1fr]">
-        <section className="card p-5">
-          <div className="flex items-center justify-between gap-3">
+      <div className="grid gap-8 xl:grid-cols-[1.5fr_0.9fr]">
+        <section>
+          <div className="flex items-end justify-between gap-3 border-b pb-2">
             <div>
-              <h2 className="text-sm font-semibold">Upload and download trends</h2>
-              <p className="text-xs text-muted-foreground">Completed uploads and successful downloads per day.</p>
+              <p className="eyebrow">Trend</p>
+              <h2 className="mt-1 text-sm font-semibold">Uploads and downloads</h2>
             </div>
-            <Link href="/admin/audit" className="link text-xs">
-              View audit
+            <Link href="/admin/audit" className="text-[11px] text-muted-foreground hover:text-foreground">
+              Audit log
             </Link>
           </div>
           <TrendChart data={data.trend} />
         </section>
 
-        <section className="card p-5">
-          <h2 className="text-sm font-semibold">Cleanup status</h2>
-          <p className="text-xs text-muted-foreground">Automatic expiration and object removal.</p>
-          <div className="mt-4 space-y-3">
-            <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
-              <div>
-                <p className="text-xs text-muted-foreground">Last run</p>
-                <p className="text-sm font-medium">{data.cleanup.lastRunAt ? formatDate(data.cleanup.lastRunAt) : "Never"}</p>
-              </div>
-              {data.cleanup.lastRunStatus ? <StatusBadge status={data.cleanup.lastRunStatus} /> : null}
+        <section>
+          <div className="flex items-end justify-between gap-3 border-b pb-2">
+            <div>
+              <p className="eyebrow">Cleanup</p>
+              <h2 className="mt-1 text-sm font-semibold">Object deletion</h2>
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="rounded-lg border p-3">
-                <p className="text-xs text-muted-foreground">Objects deleted</p>
-                <p className="mt-1 text-lg font-semibold">{data.cleanup.filesDeleted}</p>
-              </div>
-              <div className="rounded-lg border p-3">
-                <p className="text-xs text-muted-foreground">Failed</p>
-                <p className="mt-1 text-lg font-semibold">{data.cleanup.filesFailed}</p>
-              </div>
-            </div>
-            <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
-              <span>{pluralize(data.stats.administrators, "active administrator")}</span>
-              <span>{pluralize(data.stats.activePlans, "active plan")}</span>
-            </div>
-            <Link href="/admin/cleanup" className="btn btn-secondary w-full">
-              <Trash2 className="size-4" />
-              Open cleanup
+            <Link href="/admin/cleanup" className="text-[11px] text-muted-foreground hover:text-foreground">
+              Open
             </Link>
           </div>
+          <dl className="divide-y text-sm">
+            <div className="flex items-center justify-between gap-3 py-2.5">
+              <dt className="text-muted-foreground">Last run</dt>
+              <dd className="text-right font-medium">{data.cleanup.lastRunAt ? formatDate(data.cleanup.lastRunAt) : "Never"}</dd>
+            </div>
+            <div className="flex items-center justify-between gap-3 py-2.5">
+              <dt className="text-muted-foreground">Status</dt>
+              <dd>{data.cleanup.lastRunStatus ? <StatusBadge status={data.cleanup.lastRunStatus} /> : <span className="text-xs text-muted-foreground">No run</span>}</dd>
+            </div>
+            <div className="flex items-center justify-between gap-3 py-2.5">
+              <dt className="text-muted-foreground">Objects deleted</dt>
+              <dd className="mono font-medium">{data.cleanup.filesDeleted}</dd>
+            </div>
+            <div className="flex items-center justify-between gap-3 py-2.5">
+              <dt className="text-muted-foreground">Failed</dt>
+              <dd className={data.cleanup.filesFailed > 0 ? "mono font-medium text-destructive" : "mono font-medium"}>{data.cleanup.filesFailed}</dd>
+            </div>
+            <div className="flex items-center justify-between gap-3 py-2.5">
+              <dt className="text-muted-foreground">Administrators</dt>
+              <dd className="font-medium">{pluralize(data.stats.administrators, "active")}</dd>
+            </div>
+            <div className="flex items-center justify-between gap-3 py-2.5">
+              <dt className="text-muted-foreground">Active plans</dt>
+              <dd className="font-medium">{data.stats.activePlans}</dd>
+            </div>
+          </dl>
+          <Link href="/admin/cleanup" className="btn btn-secondary mt-4 w-full">
+            <Trash2 className="size-4" />
+            Cleanup monitoring
+          </Link>
         </section>
       </div>
 
-      <div className="grid gap-5 xl:grid-cols-2">
-        <section className="card overflow-hidden">
-          <div className="flex items-center justify-between border-b px-4 py-3">
-            <h2 className="text-sm font-semibold">Recent uploads</h2>
-            <Link href="/admin/uploads" className="link text-xs">
-              All uploads
-            </Link>
+      <div className="grid gap-8 xl:grid-cols-2">
+        <section>
+          <div className="flex items-end justify-between gap-3 border-b pb-2">
+            <div>
+              <p className="eyebrow">Recent</p>
+              <h2 className="mt-1 text-sm font-semibold">Uploads</h2>
+            </div>
+            <Link href="/admin/uploads" className="text-[11px] text-muted-foreground hover:text-foreground">All uploads</Link>
           </div>
           {data.recentUploads.length === 0 ? (
-            <p className="p-6 text-sm text-muted-foreground">No completed uploads yet.</p>
+            <p className="py-6 text-sm text-muted-foreground">No completed uploads yet.</p>
           ) : (
             <ul className="divide-y">
               {data.recentUploads.map((upload) => (
                 <li key={upload.id}>
-                  <Link href={`/admin/uploads/${upload.id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-muted/30">
-                    <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
-                      <UploadCloud className="size-4" />
-                    </span>
+                  <Link href={`/admin/uploads/${upload.id}`} className="flex items-center gap-3 py-3 hover:bg-muted/20">
+                    <span className="file-glyph mono text-[9px]">{upload.mode === "collection" ? "ZIP" : "FILE"}</span>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium">{upload.collectionName ?? `${upload.fileCount}-file upload`}</p>
-                      <p className="text-xs text-muted-foreground">
+                      <p className="text-[11px] text-muted-foreground">
                         {pluralize(upload.fileCount, "file")} · {formatBytes(upload.totalBytes)} · {upload.planName ?? "Default plan"}
                       </p>
                     </div>
-                    <div className="shrink-0 text-right">
-                      <p className="text-xs text-muted-foreground">{upload.completedAt ? formatDate(upload.completedAt) : "Pending"}</p>
-                      <p className="text-[11px] text-muted-foreground">Expires {formatDate(upload.expiresAt)}</p>
+                    <div className="shrink-0 text-right text-[11px] text-muted-foreground">
+                      <p>{upload.completedAt ? formatDate(upload.completedAt) : "Pending"}</p>
+                      <p>Expires {formatDate(upload.expiresAt)}</p>
                     </div>
                     <ArrowUpRight className="size-3.5 shrink-0 text-muted-foreground" />
                   </Link>
@@ -155,27 +152,28 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
           )}
         </section>
 
-        <section className="card overflow-hidden">
-          <div className="flex items-center justify-between border-b px-4 py-3">
-            <h2 className="text-sm font-semibold">Recent activity</h2>
-            <Link href="/admin/audit" className="link text-xs">
-              Audit log
-            </Link>
+        <section>
+          <div className="flex items-end justify-between gap-3 border-b pb-2">
+            <div>
+              <p className="eyebrow">Recent</p>
+              <h2 className="mt-1 text-sm font-semibold">Activity</h2>
+            </div>
+            <Link href="/admin/audit" className="text-[11px] text-muted-foreground hover:text-foreground">Audit log</Link>
           </div>
           {data.recentActivity.length === 0 ? (
-            <p className="p-6 text-sm text-muted-foreground">No activity recorded yet.</p>
+            <p className="py-6 text-sm text-muted-foreground">No activity recorded yet.</p>
           ) : (
             <ul className="divide-y">
               {data.recentActivity.map((activity) => {
                 const href = activityHref(activity.targetType, activity.targetId);
                 const content = (
-                  <div className="flex items-start gap-3 px-4 py-3">
-                    <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground">
-                      <Users className="size-3.5" />
+                  <div className="flex items-start gap-3 py-3">
+                    <span className="mono mt-0.5 w-16 shrink-0 text-[9px] text-muted-foreground">
+                      {activity.action.split(".")[0]}
                     </span>
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-medium">{activity.action.replace(/[._]/g, " ")}</p>
-                      <p className="text-xs text-muted-foreground">
+                      <p className="text-[11px] text-muted-foreground">
                         {activity.adminUsername ?? activity.actor} · {formatDate(activity.createdAt)}
                       </p>
                     </div>
@@ -184,13 +182,7 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
                 );
                 return (
                   <li key={activity.id}>
-                    {href ? (
-                      <Link href={href} className="block hover:bg-muted/30">
-                        {content}
-                      </Link>
-                    ) : (
-                      content
-                    )}
+                    {href ? <Link href={href} className="block hover:bg-muted/20">{content}</Link> : content}
                   </li>
                 );
               })}
@@ -198,6 +190,13 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
           )}
         </section>
       </div>
+
+      <section className="grid gap-4 border-t pt-5 text-[11px] text-muted-foreground sm:grid-cols-4">
+        <p className="flex items-center gap-2"><UploadCloud className="size-3.5" />{data.stats.totalUploads} uploads</p>
+        <p className="flex items-center gap-2"><FolderOpen className="size-3.5" />{data.stats.activeCollections} collections</p>
+        <p className="flex items-center gap-2"><HardDrive className="size-3.5" />{formatBytes(data.stats.storageUsed)} stored</p>
+        <p className="flex items-center gap-2"><Download className="size-3.5" />{data.stats.totalDownloads} downloads</p>
+      </section>
     </div>
   );
 }

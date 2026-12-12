@@ -87,7 +87,7 @@ export function AdminAdminsManager({
         </div>
       ) : null}
 
-      <section className="card overflow-hidden">
+      <section className="border overflow-hidden">
         <div className="border-b px-4 py-3">
           <h2 className="text-sm font-semibold">Administrators</h2>
           <p className="text-xs text-muted-foreground">{admins.length} accounts</p>
@@ -172,7 +172,7 @@ export function AdminAdminsManager({
         </div>
       </section>
 
-      <section className="card p-5">
+      <section className="border p-5">
         <h2 className="flex items-center gap-2 text-sm font-semibold">
           <ShieldCheck className="size-4 text-primary" />
           Roles and permissions
@@ -180,7 +180,7 @@ export function AdminAdminsManager({
         <p className="mt-1 text-xs text-muted-foreground">Permissions are assigned through roles and enforced on every admin API route.</p>
         <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {roles.map((role) => (
-            <div key={role.id} className="rounded-lg border p-3">
+            <div key={role.id} className="rounded-[3px] border p-3">
               <p className="text-sm font-medium">{role.name}</p>
               {role.description ? <p className="mt-0.5 text-xs text-muted-foreground">{role.description}</p> : null}
               <div className="mt-2 flex flex-wrap gap-1">
@@ -284,7 +284,7 @@ function AdminEditor({
 
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4">
-      <div className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-2xl border bg-card shadow-xl">
+      <div className="max-h-[90dvh] w-full max-w-lg overflow-y-auto border bg-card">
         <div className="sticky top-0 flex items-center justify-between border-b bg-card px-5 py-3">
           <h2 className="font-semibold">{mode === "create" ? "New administrator" : `Edit @${admin?.username}`}</h2>
           <button type="button" onClick={onClose} className="rounded p-1 text-muted-foreground hover:bg-muted" aria-label="Close">
@@ -293,7 +293,7 @@ function AdminEditor({
         </div>
         <form onSubmit={submit} className="space-y-4 p-5">
           {error ? (
-            <div role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
+            <div role="alert" className="flex items-start gap-2 rounded-[3px] border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
               <AlertCircle className="mt-0.5 size-4 shrink-0" />
               {error}
             </div>

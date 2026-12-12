@@ -33,7 +33,7 @@ export default async function AdminUploadsPage({
         description="Upload sessions across the platform, including sessions whose guest management links have expired."
       />
 
-      <form method="get" action="/admin/uploads" className="card flex flex-col gap-3 p-4 lg:flex-row lg:items-end">
+      <form method="get" action="/admin/uploads" className="border flex flex-col gap-3 p-4 lg:flex-row lg:items-end">
         <div className="flex-1 space-y-1.5">
           <label htmlFor="q" className="label">
             Search
@@ -72,7 +72,7 @@ export default async function AdminUploadsPage({
         </button>
       </form>
 
-      <section className="card overflow-hidden">
+      <section className="border overflow-hidden">
         <div className="flex items-center justify-between border-b px-4 py-3">
           <div>
             <h2 className="text-sm font-semibold">Upload sessions</h2>

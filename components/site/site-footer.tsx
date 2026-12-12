@@ -30,22 +30,23 @@ const groups = [
 
 export function SiteFooter() {
   return (
-    <footer className="border-t bg-muted/30">
-      <div className="container-page py-12">
-        <div className="grid gap-10 md:grid-cols-[1.4fr_repeat(3,1fr)]">
+    <footer className="border-t">
+      <div className="container-wide py-12 sm:py-16">
+        <div className="grid gap-12 md:grid-cols-[1.6fr_repeat(3,0.7fr)]">
           <div>
             <Logo />
-            <p className="mt-3 max-w-xs text-sm leading-relaxed text-muted-foreground">
-              Guest-first file sharing with a public download link and a private management link. No account required.
+            <p className="mt-4 max-w-xs text-sm leading-relaxed text-muted-foreground">
+              Guest-first file sharing. One public link to send, one private link to manage. No account required.
             </p>
+            <p className="mt-8 text-[10px] uppercase tracking-[0.18em] text-muted-foreground mono">Built for the handoff.</p>
           </div>
           {groups.map((group) => (
             <div key={group.title}>
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{group.title}</h3>
-              <ul className="mt-3 space-y-2">
+              <h3 className="eyebrow">{group.title}</h3>
+              <ul className="mt-4 space-y-2.5">
                 {group.links.map((link) => (
                   <li key={link.href}>
-                    <Link href={link.href} className="text-sm text-muted-foreground transition-colors hover:text-foreground">
+                    <Link href={link.href} className="text-[13px] text-muted-foreground transition-colors hover:text-foreground">
                       {link.label}
                     </Link>
                   </li>
@@ -54,9 +55,9 @@ export function SiteFooter() {
             </div>
           ))}
         </div>
-        <div className="mt-10 flex flex-col gap-2 border-t pt-6 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
-          <p>© {new Date().getFullYear()} DropBin. Share files without the account overhead.</p>
-          <p>Uploads are stored in S3-compatible object storage and tracked in PostgreSQL.</p>
+        <div className="mt-12 flex flex-col gap-2 border-t pt-5 text-[11px] text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+          <p>© {new Date().getFullYear()} DropBin</p>
+          <p>Metadata in PostgreSQL · file objects in private S3-compatible storage</p>
         </div>
       </div>
     </footer>

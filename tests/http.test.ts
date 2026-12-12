@@ -110,6 +110,27 @@ run("HTTP application", () => {
     expect(health.data.status).toBe("ok");
   });
 
+  it("requires the cleanup secret and is idempotent", async () => {
+    const missing = await request("/api/cron/cleanup", { method: "POST" });
+    expect(missing.status).toBe(401);
+    const wrong = await request("/api/cron/cleanup", {
+      method: "POST",
+      headers: { authorization: "Bearer wrong-secret" },
+    });
+    expect(wrong.status).toBe(401);
+    const first = await request("/api/cron/cleanup", {
+      method: "POST",
+      headers: { authorization: `Bearer ${process.env.CRON_SECRET}` },
+    });
+    expect(first.status).toBe(200);
+    const second = await request("/api/cron/cleanup", {
+      method: "POST",
+      headers: { authorization: `Bearer ${process.env.CRON_SECRET}` },
+    });
+    expect(second.status).toBe(200);
+    expect(second.data.filesDeleted).toBe(0);
+  });
+
   it("completes the guest upload workflow over HTTP", async () => {
     const { init, complete } = await createHttpUpload([{ name: "http-notes.txt", body: Buffer.from("http notes") }]);
     expect(complete.shareLinks).toHaveLength(1);

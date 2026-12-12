@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { Check, Minus, Sparkles } from "lucide-react";
 import { cn, formatBytes, formatPrice, hoursLabel } from "@/lib/utils";
 import type { PlanRecord } from "@/lib/types";
 
@@ -35,82 +34,87 @@ export function PlanCard({ plan, featured = false }: { plan: PlanRecord; feature
   const interval = plan.billingInterval === "one_time" ? "one time" : `per ${plan.billingInterval}`;
 
   return (
-    <div
+    <article
       className={cn(
-        "card relative flex flex-col p-6",
-        featured && "border-primary/40 shadow-lg ring-1 ring-primary/20",
-        plan.isComingSoon && "opacity-80",
+        "flex flex-col border bg-card p-5 sm:p-6",
+        featured ? "border-foreground/25" : "border-border",
+        plan.isComingSoon && "bg-muted/20",
       )}
     >
-      {featured ? (
-        <span className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-primary px-3 py-1 text-[11px] font-semibold text-primary-foreground">
-          Default guest plan
-        </span>
-      ) : null}
-      <div className="flex items-start justify-between gap-3">
+      <div className="flex items-start justify-between gap-3 border-b pb-4">
         <div>
-          <h3 className="text-lg font-semibold">{plan.name}</h3>
-          {plan.description ? <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{plan.description}</p> : null}
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-lg font-semibold tracking-tight">{plan.name}</h3>
+            {featured ? <span className="badge badge-primary">Guest default</span> : null}
+            {plan.isComingSoon ? <span className="badge badge-warning">Coming soon</span> : null}
+            {!plan.isActive ? <span className="badge badge-muted">Inactive</span> : null}
+          </div>
+          <p className="mono mt-1 text-[10px] uppercase tracking-[0.12em] text-muted-foreground">/{plan.slug}</p>
         </div>
-        {plan.isComingSoon ? <span className="badge badge-warning">Coming soon</span> : null}
-      </div>
-      <div className="mt-5 flex items-baseline gap-1.5">
-        <span className="text-3xl font-semibold tracking-tight">{formatPrice(plan.priceCents, plan.currency)}</span>
-        {plan.priceCents > 0 ? <span className="text-xs text-muted-foreground">{interval}</span> : null}
+        <div className="shrink-0 text-right">
+          <p className="text-2xl font-semibold tracking-tight">{formatPrice(plan.priceCents, plan.currency)}</p>
+          <p className="text-[10px] text-muted-foreground">{isFree ? "forever" : interval}</p>
+        </div>
       </div>
 
-      <dl className="mt-6 grid grid-cols-2 gap-3 border-y py-4 text-sm">
-        <div>
-          <dt className="text-xs text-muted-foreground">Max file size</dt>
-          <dd className="mt-0.5 font-medium">{formatBytes(plan.maxFileSizeBytes)}</dd>
+      {plan.description ? <p className="mt-4 text-sm leading-relaxed text-muted-foreground">{plan.description}</p> : null}
+
+      <dl className="mt-5 divide-y border-y text-[13px]">
+        <div className="flex items-center justify-between gap-3 py-2">
+          <dt className="text-muted-foreground">Max file size</dt>
+          <dd className="font-medium">{formatBytes(plan.maxFileSizeBytes)}</dd>
         </div>
-        <div>
-          <dt className="text-xs text-muted-foreground">Files per upload</dt>
-          <dd className="mt-0.5 font-medium">{plan.maxFilesPerUpload}</dd>
+        <div className="flex items-center justify-between gap-3 py-2">
+          <dt className="text-muted-foreground">Max upload</dt>
+          <dd className="font-medium">{formatBytes(plan.maxUploadSizeBytes)}</dd>
         </div>
-        <div>
-          <dt className="text-xs text-muted-foreground">Expiration</dt>
-          <dd className="mt-0.5 font-medium">{expirationRange(plan.allowedExpirationHours)}</dd>
+        <div className="flex items-center justify-between gap-3 py-2">
+          <dt className="text-muted-foreground">Files per upload</dt>
+          <dd className="font-medium">{plan.maxFilesPerUpload}</dd>
         </div>
-        <div>
-          <dt className="text-xs text-muted-foreground">Download limit</dt>
-          <dd className="mt-0.5 font-medium">{downloadRange(plan.downloadLimits)}</dd>
+        <div className="flex items-center justify-between gap-3 py-2">
+          <dt className="text-muted-foreground">Expiration</dt>
+          <dd className="font-medium">{expirationRange(plan.allowedExpirationHours)}</dd>
+        </div>
+        <div className="flex items-center justify-between gap-3 py-2">
+          <dt className="text-muted-foreground">Download limit</dt>
+          <dd className="font-medium">{downloadRange(plan.downloadLimits)}</dd>
         </div>
       </dl>
 
-      <ul className="mt-5 space-y-2.5 text-sm">
+      <ul className="mt-5 space-y-2 text-[13px]">
         {enabledFeatures.map(([key]) => (
           <li key={key} className="flex items-start gap-2">
-            <Check className="mt-0.5 size-4 shrink-0 text-success" />
+            <span className="mt-0.5 font-mono text-success" aria-hidden="true">+</span>
             <span>{featureLabels[key] ?? key.replace(/([A-Z])/g, " $1").toLowerCase()}</span>
           </li>
         ))}
         {disabledFeatures.map(([key]) => (
           <li key={key} className="flex items-start gap-2 text-muted-foreground">
-            <Minus className="mt-0.5 size-4 shrink-0" />
+            <span className="mt-0.5 font-mono" aria-hidden="true">−</span>
             <span>{featureLabels[key] ?? key.replace(/([A-Z])/g, " $1").toLowerCase()}</span>
           </li>
         ))}
       </ul>
 
-      <div className="mt-6 flex-1" />
-      {plan.isComingSoon ? (
-        <button type="button" className="btn btn-secondary w-full" disabled>
-          <Sparkles className="size-4" />
-          Coming soon
-        </button>
-      ) : isFree ? (
-        <Link href={`/drop?plan=${plan.slug}`} className="btn btn-primary w-full">
-          Upload with this plan
-        </Link>
-      ) : (
-        <Link href="/contact" className="btn btn-secondary w-full">
-          Ask about this plan
-        </Link>
-      )}
-      {!isFree && !plan.isComingSoon ? (
-        <p className="mt-2 text-center text-[11px] text-muted-foreground">Checkout is not enabled yet.</p>
-      ) : null}
-    </div>
+      <div className="mt-auto pt-6">
+        {plan.isComingSoon ? (
+          <button type="button" className="btn btn-secondary w-full" disabled>
+            Coming soon
+          </button>
+        ) : isFree ? (
+          <Link href={`/drop?plan=${plan.slug}`} className="btn btn-primary w-full">
+            Upload with this plan
+          </Link>
+        ) : (
+          <Link href="/contact" className="btn btn-secondary w-full">
+            Ask about this plan
+          </Link>
+        )}
+        {!isFree && !plan.isComingSoon ? (
+          <p className="mt-2 text-center text-[10px] text-muted-foreground">Checkout is not enabled in this deployment.</p>
+        ) : null}
+      </div>
+    </article>
   );
 }

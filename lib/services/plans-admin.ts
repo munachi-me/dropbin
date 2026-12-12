@@ -1,6 +1,6 @@
 import type { PoolClient } from "pg";
 import { query, withTransaction } from "@/lib/db";
-import { ApiError, Errors } from "@/lib/errors";
+import { Errors } from "@/lib/errors";
 import { recordAudit } from "@/lib/services/audit";
 import { mapPlan } from "@/lib/services/plans";
 import type { PlanRecord } from "@/lib/types";
@@ -21,8 +21,10 @@ function normalize(input: PlanInput): PlanInput {
   if (input.maxCollectionSizeBytes < input.maxFileSizeBytes) {
     throw Errors.badRequest("The collection size limit cannot be smaller than the per-file limit.");
   }
-  if (input.isDefault && input.isComingSoon) {
-    throw Errors.badRequest("A coming-soon plan cannot be the default guest plan.");
+  if (input.isDefault && (input.priceCents !== 0 || !input.isActive || input.isComingSoon)) {
+    throw Errors.badRequest(
+      "The default guest plan must be active, free, and not marked coming soon.",
+    );
   }
   return { ...input, allowedExpirationHours, downloadLimits };
 }
@@ -123,18 +125,6 @@ export async function updatePlan(
     if (slugConflict.rowCount) throw Errors.conflict("A plan with that slug already exists.");
     if (plan.isDefault) {
       await client.query("UPDATE plans SET is_default = false WHERE is_default = true AND id <> $1", [planId]);
-    }
-    if (current.rows[0].is_default && !plan.isDefault) {
-      const others = await client.query<{ count: string }>(
-        "SELECT count(*) FROM plans WHERE is_default = true AND id <> $1",
-        [planId],
-      );
-      if (Number(others.rows[0].count) === 0) {
-        throw Errors.conflict("Assign another default plan before removing this one.");
-      }
-    }
-    if (current.rows[0].is_default && !plan.isActive) {
-      throw new ApiError(400, "DEFAULT_PLAN_ACTIVE", "The default guest plan must stay active.");
     }
     await client.query(
       `UPDATE plans SET slug=$2, name=$3, description=$4, price_cents=$5, currency=$6, billing_interval=$7,

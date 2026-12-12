@@ -15,7 +15,10 @@
     "db:seed": "tsx scripts/seed.ts",
     "db:setup": "npm run db:migrate && npm run db:seed",
     "storage:setup": "tsx scripts/storage-setup.ts",
-    "cleanup": "tsx scripts/cleanup.ts"
+    "cleanup": "tsx scripts/cleanup.ts",
+    "db:diagnose": "tsx scripts/diagnose-plans.ts",
+    "db:repair-guest": "tsx scripts/repair-guest-plan.ts",
+    "storage:check": "tsx scripts/check-storage.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1095.0",

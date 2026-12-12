@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { closePool, query } from "@/lib/db";
 import { buildObjectKey, getStorage } from "@/lib/storage";
-import { ensureBootstrap } from "@/lib/services/bootstrap";
+import { ensureBootstrap, restoreGuestPlan } from "@/lib/services/bootstrap";
 import { initUpload, completeUpload, abortUpload } from "@/lib/services/uploads";
 import { getPublicShareInfo, authorizeDownload, verifyShareAccess } from "@/lib/services/shares";
 import {
@@ -17,7 +17,7 @@ import { getDashboardData } from "@/lib/services/dashboard";
 import { getFileDetail, listFiles, listCollections } from "@/lib/services/admin-files";
 import { loginAdmin, createAdmin, updateAdmin, deleteAdmin, listAdmins } from "@/lib/auth/admin";
 import { createPlan, updatePlan, deletePlan } from "@/lib/services/plans-admin";
-import { listPublicPlans, getGuestPlan } from "@/lib/services/plans";
+import { listPublicPlans, getGuestPlan, getGuestPlanStatus } from "@/lib/services/plans";
 import { listAudit } from "@/lib/services/audit";
 
 const s3 = new S3Client({
@@ -108,6 +108,55 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await closePool();
+});
+
+describe("guest plan availability", () => {
+  it("has an eligible default guest plan after bootstrap", async () => {
+    const status = await getGuestPlanStatus();
+    expect(status.eligible).toBe(true);
+    expect(status.plan?.priceCents).toBe(0);
+    expect(status.plan?.isActive).toBe(true);
+    expect(status.defaultCount).toBe(1);
+    expect(await getGuestPlan()).toMatchObject({ id: status.plan?.id });
+  });
+
+  it("diagnoses an inactive Free plan and restores it without overwriting limits", async () => {
+    const before = await query<{ max_file_size_bytes: string; max_files_per_upload: number }>(
+      "SELECT max_file_size_bytes, max_files_per_upload FROM plans WHERE slug = 'free'",
+    );
+    await query("UPDATE plans SET is_active = false, is_default = false WHERE slug = 'free'");
+    const unavailable = await getGuestPlanStatus();
+    expect(unavailable.eligible).toBe(false);
+    expect(unavailable.reason).toBe("free_inactive");
+    await expect(getGuestPlan()).rejects.toMatchObject({ status: 503 });
+
+    await restoreGuestPlan(null, null);
+    const restored = await getGuestPlanStatus();
+    expect(restored.eligible).toBe(true);
+    expect(restored.reason).toBe("ready");
+    expect(restored.defaultCount).toBe(1);
+    const after = await query<{ max_file_size_bytes: string; max_files_per_upload: number }>(
+      "SELECT max_file_size_bytes, max_files_per_upload FROM plans WHERE slug = 'free'",
+    );
+    expect(after.rows[0].max_file_size_bytes).toBe(before.rows[0].max_file_size_bytes);
+    expect(after.rows[0].max_files_per_upload).toBe(before.rows[0].max_files_per_upload);
+  });
+
+  it("repairs a missing Free plan without creating duplicates", async () => {
+    await query("UPDATE plans SET slug = 'free-temp', is_active = false, is_default = false WHERE slug = 'free'");
+    const missing = await getGuestPlanStatus();
+    expect(missing.eligible).toBe(false);
+    expect(missing.reason).toBe("missing_free");
+
+    await restoreGuestPlan(null, null);
+    await restoreGuestPlan(null, null);
+    const repaired = await getGuestPlanStatus();
+    expect(repaired.eligible).toBe(true);
+    expect(repaired.defaultCount).toBe(1);
+    const freeCount = await query<{ count: string }>("SELECT count(*) FROM plans WHERE slug = 'free'");
+    expect(Number(freeCount.rows[0].count)).toBe(1);
+    await query("DELETE FROM plans WHERE slug = 'free-temp'");
+  });
 });
 
 describe("guest upload and links", () => {

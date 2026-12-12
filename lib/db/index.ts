@@ -5,7 +5,7 @@ type GlobalWithPool = typeof globalThis & { __dropbinPool?: Pool };
 const globalForPool = globalThis as GlobalWithPool;
 
 function connectionString(): string {
-  const value = process.env.DATABASE_URL_POOLED || process.env.DATABASE_URL;
+  const value = (process.env.DATABASE_URL_POOLED || process.env.DATABASE_URL)?.trim();
   if (!value) throw new Error("DATABASE_URL_POOLED or DATABASE_URL must be set");
   return value;
 }

@@ -12,7 +12,7 @@ export default async function AdminProfilePage() {
     <div className="space-y-5">
       <AdminPageHeader title="My account" description="Your administrator identity, role, permissions, and password." />
       <div className="grid gap-5 xl:grid-cols-[1fr_1fr]">
-        <section className="card p-5">
+        <section className="border p-5">
           <h2 className="text-sm font-semibold">Identity</h2>
           <dl className="mt-3 space-y-2.5 text-sm">
             <div className="flex justify-between gap-3">
@@ -51,7 +51,7 @@ export default async function AdminProfilePage() {
             ))}
           </div>
         </section>
-        <section className="card p-5">
+        <section className="border p-5">
           <h2 className="text-sm font-semibold">Change password</h2>
           <p className="mt-1 text-xs text-muted-foreground">Use a unique password of at least 12 characters.</p>
           <div className="mt-4">

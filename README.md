@@ -81,11 +81,13 @@ npm run dev
 
 `npm run db:setup` applies every file in `migrations/` and then seeds roles, permissions, the default plans, platform settings and the bootstrap super-admin. It is safe to run more than once.
 
+Operational checks: `npm run storage:check` verifies the bucket and CORS, `npm run db:diagnose` reports guest-plan availability, and `npm run db:repair-guest` restores the default Free guest plan if it was disabled without overwriting its limits.
+
 Open `http://localhost:3000`. The upload flow is at `/drop`. The admin login is at `/admin/login`.
 
 ### Local Postgres and LocalStack example
 
-The repository was verified against local PostgreSQL and LocalStack:
+A local PostgreSQL and LocalStack configuration looks like this. Integration tests can also run against an isolated Neon database and a separate S3 bucket:
 
 ```env
 NEXT_PUBLIC_APP_URL=http://localhost:3000
@@ -223,8 +225,8 @@ Route handlers use Zod schemas in `lib/validation.ts`, consistent `ApiError` res
 
 The repository includes:
 
-- `tests/integration.test.ts` — 21 service-level integration tests against the test PostgreSQL database and test S3 bucket.
-- `tests/http.test.ts` — 6 HTTP end-to-end tests. They are skipped unless `DROPBIN_TEST_BASE_URL` points at a running server.
+- `tests/integration.test.ts` — 24 service-level integration tests against an isolated test PostgreSQL database and test S3 bucket.
+- `tests/http.test.ts` — 7 HTTP end-to-end tests. They are skipped unless `DROPBIN_TEST_BASE_URL` points at a running server.
 
 Verified commands:
 
@@ -235,7 +237,7 @@ npm test
 npm run build
 ```
 
-The test suites were executed against local PostgreSQL 16 and LocalStack S3. The service suite covers single and multiple uploads, collections, aborted uploads, failed-completion retry, invalid/oversized files, unique and invalid tokens, password-protected downloads, expiry before cleanup, download-limit concurrency, guest deletion, adding files while preserving links/settings, empty-collection recovery, expired management tokens, public-link expiry with a still-usable management link, admin login failures, administrator creation/suspension/removal, last-super-admin protection, global file/upload/collection administration, failed storage deletion and retry, cleanup, dashboard metrics, audit records and plan management. The HTTP suite covers the public pages, upload init/complete, share pages, downloads, password checks, management link separation, immutable settings attempts, collection add/delete, admin login, global listing, admin deletion, logout and unauthenticated access.
+The suites were executed in this environment against an isolated Neon PostgreSQL database and a separate S3-compatible test bucket. The service suite covers single and multiple uploads, collections, aborted uploads, failed-completion retry, invalid/oversized files, unique and invalid tokens, password-protected downloads, expiry before cleanup, download-limit concurrency, guest deletion, adding files while preserving links/settings, empty-collection recovery, expired management tokens, public-link expiry with a still-usable management link, admin login failures, administrator creation/suspension/removal, last-super-admin protection, global file/upload/collection administration, failed storage deletion and retry, cleanup, dashboard metrics, audit records and plan management. The HTTP suite covers the public pages, cleanup authorization and idempotency, upload init/complete, share pages, downloads, password checks, management link separation, immutable settings attempts, collection add/delete, admin login, global listing, admin deletion, logout and unauthenticated access.
 
 To run the HTTP suite locally:
 
