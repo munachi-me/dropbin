@@ -1,231 +1,284 @@
 # DropBin
 
-> Share files in seconds. Fast, temporary file sharing, made effortless.
+DropBin is a guest-first file-sharing platform. People can upload files without creating an account, receive a public download link and a separate private management link, and return later to delete files or add more files to an existing collection.
 
-[![Live Demo](https://img.shields.io/badge/demo-live-brightgreen)](https://dropbin.onrender.com)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+The application is built with Next.js App Router, TypeScript, Neon PostgreSQL and any S3-compatible object store accessed through the AWS SDK v3 S3 client.
 
-DropBin is a modern, temporary file-sharing platform that lets you upload any file and get a shareable secure link instantly. Files are automatically deleted after expiration, so you never have to clean up.
+## What is included
 
-**Live Demo**: [https://dropbin.onrender.com](https://dropbin.onrender.com)
+- Guest uploads with drag and drop, file picker, multiple files, upload queue, per-file and overall progress, cancellation, retry, removal before upload, size and type validation, and upload settings.
+- Two links after every completed upload:
+  - `/s/[token]` for an individual file.
+  - `/c/[token]` for a collection.
+  - `/manage/[token]` for the private uploader management page.
+- Public download pages with file details, password entry when required, expiry and download-limit information, individual downloads, collection ZIP downloads and download-all.
+- Private management that can delete one or many files and add files to an existing collection. Original settings cannot be changed after completion.
+- Separate `/admin` application with bootstrap super-admin, additional administrators, roles, permissions, audit history, global file and collection management, deletion retry and cleanup monitoring.
+- Database-driven plans, entitlements, public pricing, platform settings and contact messages.
+- Server-side enforcement of expiry, download limits, passwords, file sizes, MIME types, plan limits and permissions.
+- Public site pages: `/`, `/features`, `/how-it-works`, `/pricing`, `/faq`, `/contact`, `/privacy`, `/terms` and `/drop`.
+- Light and dark themes, responsive layouts, toasts, confirmations, loading states, empty states and error states.
 
----
+Paid checkout is intentionally not implemented. Plans are configurable and the entitlement layer is ready for a future payment provider.
 
-## ✨ Features
+## Environment variables
 
-- **⚡ Instant Uploads** – Drag and drop any file, get a link in seconds
-- **🔒 Secure by Default** – Files are encrypted in transit and at rest
-- **⏱️ Automatic Expiration** – Set timers from 1 hour to 30 days
-- **🔐 Password Protection** – Optional password for sensitive files
-- **📥 Download Limits** – Cap downloads at 1, 5, 10, or more
-- **👤 No Account Required** – Upload and share without signing up
-- **📁 Large File Support** – Send hefty payloads without compression
-- **🛡️ Privacy First** – We don't peek, index, or mine your data
+Use these exact names. Do not expose server credentials to browser code.
 
----
+```env
+NEXT_PUBLIC_APP_URL=http://localhost:3000
+PORT=3000
 
-## 🚀 Quick Start
+# Postgres
+DATABASE_URL=
+DATABASE_URL_POOLED=
 
-### Prerequisites
+# S3-compatible storage
+AWS_ENDPOINT_URL_S3=
+AWS_ACCESS_KEY_ID=
+AWS_SECRET_ACCESS_KEY=
+AWS_REGION=
+S3_BUCKET=
 
-- Node.js 18+ 
-- npm, yarn, or pnpm
+# Application secret
+AUTH_SECRET=
 
-### Installation
-
-1. **Clone the repository**
-```bash
-git clone https://github.com/munachi-me/dropbin.git
-cd dropbin
+# ADMIN
+ADMIN_USERNAME=
+ADMIN_PASSWORD=
+ADMIN_SESSION_SECRET=
 ```
 
-2. **Install dependencies**
+See `.env.example` for a documented template.
+
+### Database connection strategy
+
+- `DATABASE_URL` is the direct Postgres/Neon connection. `scripts/migrate.ts` uses it for migrations. It is also the fallback when no pooled URL is configured.
+- `DATABASE_URL_POOLED` is used by the running Next.js application through `lib/db/index.ts`. On Neon, use the `-pooler` host for this value. Seed and cleanup scripts import the same application pool, so they use the pooled URL when it is set. `scripts/storage-setup.ts` does not connect to PostgreSQL.
+- The pool is created lazily and capped by `DB_POOL_MAX` (default `5`) to avoid opening unnecessary connections in serverless environments.
+
+### Object storage strategy
+
+All storage operations go through `lib/storage.ts`, which uses `@aws-sdk/client-s3` and `@aws-sdk/s3-presigned-post` with `AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION` and `S3_BUCKET`. The client uses path-style addressing so it works with S3-compatible providers and LocalStack.
+
+- Browser uploads use short-lived presigned POST policies. Permanent storage credentials never reach the browser.
+- PostgreSQL stores object keys and metadata only; file bytes live in the bucket.
+- `npm run storage:setup` creates the bucket when the provider permits it and configures CORS for the app URL.
+- No Supabase Storage, Filebase, Cloudinary, Firebase Storage or application filesystem is used for permanent file storage.
+
+## Local setup
+
+Requirements: Node.js 20+, a PostgreSQL database and an S3-compatible bucket.
+
 ```bash
 npm install
-# or
-yarn install
-# or
-pnpm install
-```
-
-3. **Set up environment variables**
-Create a `.env.local` file in the root directory:
-```env
-NEXT_PUBLIC_SUPABASE_URL=your_supabase_url
-NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
-SUPABASE_SERVICE_ROLE_KEY=your_service_role_key
-FILEBASE_ENDPOINT =your_filebase_endpoint
-FILEBASE_BUCKET=your_filebase_bucket
-FILEBASE_ACCESS_KEY=your_ffilebase_access_key
-FILEBASE_SECRET_KEY=your_filebase_secret_key
-```
-
-4. **Run the development server**
-```bash
+cp .env.example .env.local
+# fill in DATABASE_URL, DATABASE_URL_POOLED, the S3 values, AUTH_SECRET and the admin values
+npm run db:setup
+npm run storage:setup
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
 ```
 
-5. Open [http://localhost:3000](http://localhost:3000) in your browser
+`npm run db:setup` applies every file in `migrations/` and then seeds roles, permissions, the default plans, platform settings and the bootstrap super-admin. It is safe to run more than once.
 
----
+Open `http://localhost:3000`. The upload flow is at `/drop`. The admin login is at `/admin/login`.
 
-## 🏗️ Tech Stack
+### Local Postgres and LocalStack example
 
-| Category | Technology |
-|----------|------------|
-| Framework | [Next.js 15](https://nextjs.org/) (App Router) |
-| Language | [TypeScript](https://www.typescriptlang.org/) |
-| Database | [Supabase](https://supabase.com/) |
-| File Storage | [Filebase](https://filebase.com/) |
-| Styling | [Tailwind CSS](https://tailwindcss.com/) |
-| Animations | [GSAP](https://gsap.com/) + [ScrollTrigger](https://gsap.com/scrolltrigger/) |
-| Icons | [React Icons](https://react-icons.github.io/react-icons/) |
-| Deployment | [Render](https://render.com/) |
+The repository was verified against local PostgreSQL and LocalStack:
 
----
-
-## 📁 Project Structure
-
-```
-dropbin/
-├── app/                    # Next.js App Router
-│   ├── about/              # About page
-│   ├── pricing/            # Pricing page
-│   ├── drop/               # Drop page
-│   ├── layout.tsx          # Root layout
-│   └── page.tsx            # Home page
-├── components/             # Reusable components
-│   ├── filecard.tsx        # File display card
-│   ├── footer.tsx          # Site footer
-│   ├── toast.tsx         # Toast notification
-│   └── navbar.tsx          # Navigation bar
-├── lib/                    # Utilities & config
-│   ├── env.ts              # env config
-│   ├── filebase.ts         # filebase setup
-│   └── supabase.ts         # Supabase client setup
-├── public/               # Static assets
-│   └── dropbin-logo.svg  # Logo
-├── .env.local            # Environment variables
-├── next.config.ts        # Next.js config
-├── package.json          # Dependencies
-├── postcss.config.mjs    # PostCSS config
-├── tsconfig.json         # TypeScript config
-└── README.md             # This file
+```env
+NEXT_PUBLIC_APP_URL=http://localhost:3000
+PORT=3000
+DATABASE_URL=postgresql://dropbin:dropbin@localhost:5432/dropbin
+DATABASE_URL_POOLED=postgresql://dropbin:dropbin@localhost:5432/dropbin
+AWS_ENDPOINT_URL_S3=http://localhost:4566
+AWS_ACCESS_KEY_ID=test
+AWS_SECRET_ACCESS_KEY=test
+AWS_REGION=us-east-1
+S3_BUCKET=dropbin
+AUTH_SECRET=replace-with-at-least-32-random-characters
+ADMIN_USERNAME=admin
+ADMIN_PASSWORD=change-this-to-a-strong-password
+ADMIN_SESSION_SECRET=replace-with-at-least-32-random-characters
 ```
 
----
+## Admin bootstrap
 
-## 🗄️ Database Schema (Supabase)
+1. Set `AUTH_SECRET`, `ADMIN_USERNAME`, `ADMIN_PASSWORD` and `ADMIN_SESSION_SECRET`.
+2. Run `npm run db:seed` (or `npm run db:setup`).
+3. Sign in at `/admin/login` with the configured username and password.
 
-```sql
--- Drops table (file uploads)
-CREATE TABLE drops (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id UUID REFERENCES auth.users(id),
-  filename TEXT NOT NULL,
-  file_size BIGINT NOT NULL,
-  file_type TEXT,
-  storage_path TEXT NOT NULL,
-  password TEXT,
-  expires_at TIMESTAMP NOT NULL,
-  download_limit INTEGER DEFAULT 5,
-  downloads INTEGER DEFAULT 0,
-  created_at TIMESTAMP DEFAULT NOW(),
-  is_deleted BOOLEAN DEFAULT FALSE
-);
-```
+The password is hashed with scrypt before it is written to PostgreSQL. The plaintext password is never stored, logged, returned by an API or exposed to browser code. `AUTH_SECRET` is the general application HMAC secret for non-admin operations, including hashed IP addresses and the cleanup endpoint. `ADMIN_SESSION_SECRET` is used only to sign HTTP-only admin session cookies. Both must be at least 32 characters and must be different values.
 
----
+There is no public admin-registration page. The first super-admin can create additional administrators from `/admin/admins`, assign roles and permissions, suspend or reactivate accounts, reset passwords and review activity. The last active super-admin cannot be demoted, suspended or removed.
 
-## 🔒 Environment Variables
+Suggested roles seeded by the application:
 
-| Variable | Description | Required |
-|----------|-------------|----------|
-| `NEXT_PUBLIC_SUPABASE_URL` | Your Supabase project URL | Yes |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anonymous key (browser-safe) | Yes |
-| `SUPABASE_SERVICE_ROLE_KEY` | Supabase service role key (server-side only) | Optional |
-| `FILEBASE_ENDPOINT` | Your Filebase project URL | Yes |
-| `FILEBASE_BUCKET` | Filebase anonymous key (server-side only) | Yes |
-| `FILEBASE_ACCESS_KEY` | Filebase access key (server-side only) | Yes |
-| `FILEBASE_SECRET_KEY` | Filebase secret key (server-side only) | Yes |
+- Super Admin — complete platform access.
+- Administrator — platform operations without administrator management.
+- File Manager — files, collections and cleanup.
+- Support — read-only access to uploads, files and audit history.
+- Analyst — read-only analytics, plans and records.
 
-> ⚠️ **Important**: Never expose `SUPABASE_SERVICE_ROLE_KEY` or `FILEBASE_ACCESS_KEY` or `FILEBASE_SECRET_KEY` in client-side code. Use it only in API routes or server components.
+## The two-link workflow
 
----
+After a successful upload the completion screen shows two visually distinct sections:
 
-## 🚢 Deployment
+1. **Public download link** — `/s/[token]` or `/c/[token]`. Recipients can inspect and download the file or collection, enter a password when needed, and see expiry and availability information. This link cannot delete, modify or append files.
+2. **Private management link** — `/manage/[token]`. This is for the uploader only. It is not shown again after completion. It can:
+   - View the upload, collection and file metadata.
+   - Delete one file or multiple selected files.
+   - Add more files to an existing collection.
+   - Copy the public link.
+   - See the original expiry and download-limit information.
 
-### Deploy to Render (Recommended)
+The private management page deliberately has no controls for changing expiry, extending expiry, changing download limits, changing or removing the password, or changing other original sharing restrictions. Those values are fixed at completion and enforced by the server.
 
-[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy)
+### Adding files to a collection
 
-1. Fork/clone this repository
-2. Create a new Web Service on Render
-3. Connect your GitHub repository
-4. Configure build settings:
-   - **Build Command**: `npm install && npm run build`
-   - **Start Command**: `npm start`
-5. Add environment variables in Render dashboard
-6. Deploy!
+`POST /api/manage/[token]/files/init` validates the management token, resolves the existing upload session and collection, checks the original limits and creates pending file records plus presigned upload targets. `POST /api/manage/[token]/files/complete` verifies the uploaded objects, adds them to the same collection and updates counts.
 
-### Deploy to Vercel
+The original public collection link, expiry and download-limit settings are preserved. New files inherit the collection's existing restrictions. Adding files does not create a new management link or a replacement collection link. If the addition would exceed the original file-count or total-size limits, the request is rejected with a clear error. If every file is deleted, the uploader can still add files again while the management link and collection remain valid.
 
-[![Deploy to Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fmunachi-me%2Fdropbin)
+### Management-link expiry
 
-1. Push your code to GitHub
-2. Import the repository on Vercel
-3. Add environment variables
-4. Deploy!
+The management link lifetime is controlled by the `management_link_ttl_hours` platform setting (default 168 hours). It is separate from the public link expiry. Management tokens are stored as SHA-256 hashes, checked server-side on every management request, and are not included in public API responses or application logs.
 
----
+## Downloads and expiry
 
-## 📦 Available Scripts
+Public download endpoints re-check expiry, link status, file/collection status, passwords and download limits on every request. Expired files become unavailable immediately when the timestamp passes; cleanup is not required for enforcement.
+
+Download limits are updated inside a conditional SQL `UPDATE` transaction, so concurrent requests cannot both consume the last allowed download. Failed or unauthorized attempts do not increment counters. Successful downloads create `download_events` rows and update file and link counters.
+
+Collection downloads are streamed into a ZIP archive with `archiver`; files are not loaded entirely into application memory. Individual downloads stream the object body directly from storage.
+
+## Admin platform
+
+`/admin` is a separate application surface with its own layout and navigation. The admin can see all uploads, files and collections regardless of who uploaded them. Guest management links are never required for admin operations.
+
+Key capabilities:
+
+- Dashboard with real counts and trends from application records: total uploads, active/deleted/expired files, active collections, downloads, storage usage, upload/download trends and recent activity.
+- Global searchable, filterable, paginated file management with file details, upload-session and collection inspection, single/bulk deletion, collection deletion, share-link revocation and retry.
+- Global collection management with file listings, restrictions and expiry information.
+- Cleanup monitoring: expired files awaiting deletion, completed deletions, failed deletions, pending jobs, last cleanup run and errors. Authorized admins can run cleanup manually and retry failed object deletions.
+- Database-driven plan management and platform settings.
+- Administrator management, roles, permissions and audit history.
+
+Admin deletion follows this order: verify the admin session and permission, record the audit entry, mark the file for deletion, delete the storage object, finalize database state, and reconcile collection and share-link records. If storage deletion fails, the file is marked `deletion_failed`, a failed `deletion_jobs` row is retained with the object key, and the admin sees a retry action. Metadata needed for retry is never removed.
+
+## Automatic cleanup
+
+Cleanup is implemented in `lib/services/cleanup.ts` and is idempotent. It:
+
+1. Finds expired files and files in `deletion_failed`.
+2. Creates or reuses deletion jobs.
+3. Deletes the object from storage.
+4. Updates file, collection, upload-session and share-link records.
+5. Expires links and sessions.
+6. Records the cleanup run and audit entry.
+7. Leaves failed jobs available for retry.
+
+Run it from the admin cleanup page, with `npm run cleanup`, or through the authenticated endpoint:
 
 ```bash
-npm run dev      # Start development server
-npm run build    # Build for production
-npm start        # Start production server
-npm run lint     # Run ESLint
+curl -X POST https://your-app.example.com/api/cron/cleanup \
+  -H "Authorization: Bearer $AUTH_SECRET"
 ```
 
----
+The endpoint also accepts `x-cleanup-secret: $AUTH_SECRET`. Schedule it with Vercel Cron, a platform scheduler, or a system cron job. The admin cleanup page shows the latest run and failures.
 
-## 🤝 Contributing
+## Database schema
 
-Contributions, issues, and feature requests are welcome! Here's how:
+The migration in `migrations/001_init.sql` creates:
 
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'Add amazing feature'`)
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
+- `upload_sessions` — upload session, mode, plan, password hash, expiry, download limit, limits, totals, upload-secret hash, management-link expiry and timestamps.
+- `files` — file metadata, object key, MIME type, size, checksum, status, expiry and download count.
+- `collections` — collection metadata and aggregate counts.
+- `share_links` — public file/collection tokens, status, expiry and download counters.
+- `management_tokens` — hashed private management tokens with expiry and revocation.
+- `plans` and `entitlements` — plan definitions, feature flags and limits.
+- `admins`, `admin_sessions`, `roles`, `permissions` and `admin_role_permissions` — administrator authentication and RBAC.
+- `audit_logs`, `download_events`, `deletion_jobs`, `cleanup_runs`, `platform_settings`, `rate_limits` and `contact_messages`.
 
----
+Indexes cover public tokens, status filters, expiry lookups, upload-session and collection relationships, download history and deletion retries. Foreign keys keep file metadata separate from object contents. Internal database IDs are never used as public authorization credentials.
 
-## 📄 License
+## API and service architecture
 
-Distributed under the MIT License. See [LICENSE](LICENSE) for more information.
+Business logic lives in `lib/services/` and is called by route handlers:
 
----
+- `uploads.ts` — upload initialization, completion, abort and link creation.
+- `management.ts` — private management authorization, deletion and adding files.
+- `shares.ts` — public link lookup, password checks and download authorization.
+- `deletion.ts` — deletion jobs, storage removal, failure recording and retry.
+- `cleanup.ts` — scheduled/manual cleanup and monitoring.
+- `admin-files.ts` — global file, upload and collection administration.
+- `plans.ts` / `plans-admin.ts` — public plans, entitlement validation and plan administration.
+- `settings.ts`, `dashboard.ts`, `audit.ts`, `contact.ts` and `bootstrap.ts` — supporting services.
 
-## 📞 Contact
+Route handlers use Zod schemas in `lib/validation.ts`, consistent `ApiError` responses and server-side permission checks. CSRF protection rejects cross-origin state-changing requests when an `Origin` header is present. Security headers are configured in `next.config.ts`.
 
-- **GitHub**: [@munachi-me](https://github.com/munachi-me)
-- **Live Site**: [https://dropbin.onrender.com](https://dropbin.onrender.com)
+## Testing
 
----
+The repository includes:
 
-## 🙏 Acknowledgments
+- `tests/integration.test.ts` — 21 service-level integration tests against the test PostgreSQL database and test S3 bucket.
+- `tests/http.test.ts` — 6 HTTP end-to-end tests. They are skipped unless `DROPBIN_TEST_BASE_URL` points at a running server.
 
-- Built with [Next.js](https://nextjs.org/)
-- Powered by [Supabase](https://supabase.com/)
-- Storage provider [Filebase](https://filebase.com/)
-- Styled with [Tailwind CSS](https://tailwindcss.com/)
+Verified commands:
 
----
+```bash
+npm run typecheck
+npm run lint
+npm test
+npm run build
+```
 
-**DropBin — Drop. Share. Done.**
+The test suites were executed against local PostgreSQL 16 and LocalStack S3. The service suite covers single and multiple uploads, collections, aborted uploads, failed-completion retry, invalid/oversized files, unique and invalid tokens, password-protected downloads, expiry before cleanup, download-limit concurrency, guest deletion, adding files while preserving links/settings, empty-collection recovery, expired management tokens, public-link expiry with a still-usable management link, admin login failures, administrator creation/suspension/removal, last-super-admin protection, global file/upload/collection administration, failed storage deletion and retry, cleanup, dashboard metrics, audit records and plan management. The HTTP suite covers the public pages, upload init/complete, share pages, downloads, password checks, management link separation, immutable settings attempts, collection add/delete, admin login, global listing, admin deletion, logout and unauthenticated access.
+
+To run the HTTP suite locally:
+
+```bash
+# terminal 1: start the app with the test database and bucket
+DATABASE_URL=... DATABASE_URL_POOLED=... S3_BUCKET=dropbin-test npm start -- -p 3100
+
+# terminal 2
+DROPBIN_TEST_BASE_URL=http://localhost:3100 npm test
+```
+
+Create the test database and bucket first, then apply migrations and seed it with the same commands used for development.
+
+## Deployment
+
+### Vercel or another Next.js host
+
+1. Create a Neon project and copy the direct and pooled connection strings into `DATABASE_URL` and `DATABASE_URL_POOLED`.
+2. Create an S3-compatible bucket and an access key limited to that bucket.
+3. Set every environment variable from the list above. Set `NEXT_PUBLIC_APP_URL` to the final public origin **before building**, because Next.js inlines `NEXT_PUBLIC_*` values into the client bundle.
+4. Run `npm run db:setup` once against the production database. It is idempotent.
+5. Run `npm run storage:setup` or configure the bucket and CORS manually.
+6. Deploy with `npm run build` and `npm run start`, or the platform's Next.js integration.
+7. Schedule `POST /api/cron/cleanup` with `Authorization: Bearer $AUTH_SECRET` (or `x-cleanup-secret`). Keep the secret server-side.
+8. Verify `/api/health`, `/admin/login`, `/drop` and a complete upload/download/management cycle.
+
+`next.config.ts` uses `output: "standalone"`. If you run the output directly, start `.next/standalone/server.js` and copy `.next/static` and `public/` beside it. `next start` works in development and on platforms that handle standalone output, but prints a warning with this configuration.
+
+### Storage CORS
+
+Browser uploads use presigned POST directly to the bucket. Allow the app origin for `GET`, `PUT`, `POST` and `HEAD`, allow the required headers, and expose `ETag`. `npm run storage:setup` attempts to configure this automatically when the provider supports the S3 CORS API.
+
+### Security notes
+
+- Keep `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AUTH_SECRET`, `ADMIN_PASSWORD` and `ADMIN_SESSION_SECRET` server-side only.
+- Use HTTPS in production; admin cookies are marked `Secure` when the app URL is HTTPS or `NODE_ENV=production`.
+- Back up PostgreSQL and the bucket according to your retention policy.
+- Rotate storage keys, `AUTH_SECRET` and `ADMIN_SESSION_SECRET` if they are exposed.
+- Do not send private management links to recipients. The completion screen and management page both warn about this.
+
+## Known limitations
+
+- Payment checkout and subscription activation are not implemented; paid plans are marked coming soon or rejected at upload initialization.
+- The cleanup endpoint uses `AUTH_SECRET` as its bearer secret; there is no separate cron secret in the confirmed environment.
+- The application does not inspect object contents beyond a MIME prefix check; malware scanning is an operator responsibility.
+- `NEXT_PUBLIC_APP_URL` is a build-time value for client bundles. Rebuild after changing it.

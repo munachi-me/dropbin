@@ -1,0 +1,220 @@
+import { query } from "@/lib/db";
+import { ApiError, Errors } from "@/lib/errors";
+import { getSettings, blockedExtensionSet } from "@/lib/services/settings";
+import { extensionOf, formatBytes } from "@/lib/utils";
+import type { PlanRecord } from "@/lib/types";
+import type { FileMetadataInput } from "@/lib/validation";
+
+interface PlanRow {
+  id: string;
+  slug: string;
+  name: string;
+  description: string | null;
+  price_cents: number;
+  currency: string;
+  billing_interval: PlanRecord["billingInterval"];
+  max_file_size_bytes: string | number;
+  max_upload_size_bytes: string | number;
+  max_files_per_upload: number;
+  max_collection_size_bytes: string | number;
+  allowed_expiration_hours: number[];
+  download_limits: number[];
+  features: Record<string, boolean>;
+  is_active: boolean;
+  is_coming_soon: boolean;
+  is_default: boolean;
+  display_order: number;
+}
+
+export function mapPlan(row: PlanRow): PlanRecord {
+  return {
+    id: row.id,
+    slug: row.slug,
+    name: row.name,
+    description: row.description,
+    priceCents: row.price_cents,
+    currency: row.currency,
+    billingInterval: row.billing_interval,
+    maxFileSizeBytes: Number(row.max_file_size_bytes),
+    maxUploadSizeBytes: Number(row.max_upload_size_bytes),
+    maxFilesPerUpload: row.max_files_per_upload,
+    maxCollectionSizeBytes: Number(row.max_collection_size_bytes),
+    allowedExpirationHours: row.allowed_expiration_hours,
+    downloadLimits: row.download_limits,
+    features: row.features ?? {},
+    isActive: row.is_active,
+    isComingSoon: row.is_coming_soon,
+    isDefault: row.is_default,
+    displayOrder: row.display_order,
+  };
+}
+
+const PLAN_COLUMNS = `id, slug, name, description, price_cents, currency, billing_interval,
+  max_file_size_bytes, max_upload_size_bytes, max_files_per_upload, max_collection_size_bytes,
+  allowed_expiration_hours, download_limits, features, is_active, is_coming_soon, is_default, display_order`;
+
+export async function listPublicPlans(): Promise<PlanRecord[]> {
+  const result = await query<PlanRow>(
+    `SELECT ${PLAN_COLUMNS} FROM plans
+     WHERE is_active = true OR is_coming_soon = true
+     ORDER BY display_order, price_cents`,
+  );
+  return result.rows.map(mapPlan);
+}
+
+export async function listAllPlans(): Promise<PlanRecord[]> {
+  const result = await query<PlanRow>(`SELECT ${PLAN_COLUMNS} FROM plans ORDER BY display_order, price_cents`);
+  return result.rows.map(mapPlan);
+}
+
+export async function getPlanById(id: string): Promise<PlanRecord | null> {
+  const result = await query<PlanRow>(`SELECT ${PLAN_COLUMNS} FROM plans WHERE id = $1`, [id]);
+  return result.rows[0] ? mapPlan(result.rows[0]) : null;
+}
+
+export async function getPlanBySlug(slug: string): Promise<PlanRecord | null> {
+  const result = await query<PlanRow>(`SELECT ${PLAN_COLUMNS} FROM plans WHERE slug = $1`, [slug]);
+  return result.rows[0] ? mapPlan(result.rows[0]) : null;
+}
+
+export async function getGuestPlan(): Promise<PlanRecord> {
+  const result = await query<PlanRow>(
+    `SELECT ${PLAN_COLUMNS} FROM plans
+     WHERE is_active = true AND is_coming_soon = false AND price_cents = 0
+     ORDER BY is_default DESC, display_order
+     LIMIT 1`,
+  );
+  if (!result.rows[0]) throw Errors.internal("No active guest plan is configured.");
+  return mapPlan(result.rows[0]);
+}
+
+export async function getEntitlements(planId: string) {
+  const result = await query<{ feature_key: string; enabled: boolean; limit_value: string | null }>(
+    "SELECT feature_key, enabled, limit_value FROM entitlements WHERE plan_id = $1",
+    [planId],
+  );
+  return result.rows;
+}
+
+function limitLabel(plan: PlanRecord): string {
+  return `${plan.name} allows up to ${formatBytes(plan.maxFileSizeBytes)} per file, ${formatBytes(
+    plan.maxUploadSizeBytes,
+  )} per upload, and ${plan.maxFilesPerUpload} files.`;
+}
+
+export async function validateUploadRequest(
+  plan: PlanRecord,
+  files: FileMetadataInput[],
+  settings: {
+    mode: "individual" | "collection";
+    expirationHours: number;
+    downloadLimit: number | null;
+    password?: string;
+  },
+): Promise<{ totalBytes: number }> {
+  const platform = await getSettings();
+  const blocked = blockedExtensionSet(platform);
+
+  if (files.length === 0) throw Errors.badRequest("Add at least one file.");
+  if (files.length > plan.maxFilesPerUpload) {
+    throw new ApiError(
+      400,
+      "PLAN_FILE_LIMIT",
+      `This plan allows up to ${plan.maxFilesPerUpload} files per upload.`,
+    );
+  }
+  if (settings.mode === "collection" && plan.features.collections === false) {
+    throw new ApiError(403, "PLAN_FEATURE", "Collections are not available on this plan.");
+  }
+  if (settings.password && plan.features.passwordProtection === false) {
+    throw new ApiError(403, "PLAN_FEATURE", "Password protection is not available on this plan.");
+  }
+  if (!plan.allowedExpirationHours.includes(settings.expirationHours)) {
+    throw new ApiError(400, "PLAN_EXPIRATION", "Choose one of the expiration options available on this plan.");
+  }
+  const unlimitedAllowed = plan.downloadLimits.includes(0);
+  if (settings.downloadLimit === null && !unlimitedAllowed) {
+    throw new ApiError(400, "PLAN_DOWNLOAD_LIMIT", "Unlimited downloads are not available on this plan.");
+  }
+  if (settings.downloadLimit !== null && !plan.downloadLimits.includes(settings.downloadLimit)) {
+    throw new ApiError(400, "PLAN_DOWNLOAD_LIMIT", "Choose one of the download limits available on this plan.");
+  }
+
+  let totalBytes = 0;
+  for (const file of files) {
+    if (file.size > plan.maxFileSizeBytes) {
+      throw new ApiError(
+        413,
+        "FILE_TOO_LARGE",
+        `"${file.name}" is larger than the ${formatBytes(plan.maxFileSizeBytes)} per-file limit.`,
+      );
+    }
+    const extension = extensionOf(file.name);
+    if (extension && blocked.has(extension)) {
+      throw new ApiError(400, "BLOCKED_FILE_TYPE", `Files with the .${extension} extension are not allowed.`);
+    }
+    totalBytes += file.size;
+  }
+  const uploadLimit = Math.min(
+    plan.maxUploadSizeBytes,
+    settings.mode === "collection" ? plan.maxCollectionSizeBytes : plan.maxUploadSizeBytes,
+  );
+  if (totalBytes > uploadLimit) {
+    throw new ApiError(
+      413,
+      "UPLOAD_TOO_LARGE",
+      `This upload is ${formatBytes(totalBytes)}. ${limitLabel(plan)}`,
+    );
+  }
+  return { totalBytes };
+}
+
+export async function validateAddition(
+  session: {
+    max_files: number;
+    max_file_size_bytes: string | number;
+    max_total_size_bytes: string | number;
+    file_count: number;
+    total_bytes: string | number;
+  },
+  files: FileMetadataInput[],
+): Promise<{ totalBytes: number }> {
+  const platform = await getSettings();
+  const blocked = blockedExtensionSet(platform);
+  const currentCount = Number(session.file_count);
+  const currentBytes = Number(session.total_bytes);
+  const maxFiles = Number(session.max_files);
+  const maxFileSize = Number(session.max_file_size_bytes);
+  const maxTotal = Number(session.max_total_size_bytes);
+
+  if (currentCount + files.length > maxFiles) {
+    throw new ApiError(
+      400,
+      "UPLOAD_FILE_LIMIT",
+      `This upload was created with a limit of ${maxFiles} files. Delete files before adding more.`,
+    );
+  }
+  let addedBytes = 0;
+  for (const file of files) {
+    if (file.size > maxFileSize) {
+      throw new ApiError(
+        413,
+        "FILE_TOO_LARGE",
+        `"${file.name}" is larger than this upload's ${formatBytes(maxFileSize)} per-file limit.`,
+      );
+    }
+    const extension = extensionOf(file.name);
+    if (extension && blocked.has(extension)) {
+      throw new ApiError(400, "BLOCKED_FILE_TYPE", `Files with the .${extension} extension are not allowed.`);
+    }
+    addedBytes += file.size;
+  }
+  if (currentBytes + addedBytes > maxTotal) {
+    throw new ApiError(
+      413,
+      "UPLOAD_TOO_LARGE",
+      `Adding these files would exceed this upload's ${formatBytes(maxTotal)} total size limit.`,
+    );
+  }
+  return { totalBytes: addedBytes };
+}

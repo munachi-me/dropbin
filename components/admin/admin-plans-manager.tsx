@@ -1,0 +1,384 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { AlertCircle, CreditCard, Pencil, Plus, Trash2, X } from "lucide-react";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { useToast } from "@/components/ui/toast";
+import { formatBytes } from "@/lib/utils";
+import type { PlanRecord } from "@/lib/types";
+
+const FEATURE_LABELS: Record<string, string> = {
+  passwordProtection: "Password protection",
+  collections: "Collections",
+  unlimitedDownloads: "Unlimited downloads",
+  customBranding: "Custom branding",
+  prioritySupport: "Priority support",
+};
+
+function mb(value: number): string {
+  return String(Math.round((value / (1024 * 1024)) * 100) / 100);
+}
+
+function toBytes(value: string): number {
+  const parsed = Number(value);
+  return Math.max(0, Math.round((Number.isFinite(parsed) ? parsed : 0) * 1024 * 1024));
+}
+
+export function AdminPlansManager({
+  plans,
+  usage,
+  canManage,
+}: {
+  plans: PlanRecord[];
+  usage: Record<string, number>;
+  canManage: boolean;
+}) {
+  const router = useRouter();
+  const { toast } = useToast();
+  const [editing, setEditing] = useState<PlanRecord | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState<PlanRecord | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  async function remove(plan: PlanRecord) {
+    setDeleting(true);
+    try {
+      const response = await fetch(`/api/admin/plans/${plan.id}`, { method: "DELETE" });
+      const body = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
+      if (!response.ok) {
+        toast({ title: "Plan not deleted", description: body?.error?.message, variant: "error" });
+        return;
+      }
+      toast({ title: "Plan deleted", variant: "success" });
+      router.refresh();
+    } catch {
+      toast({ title: "Network error", variant: "error" });
+    } finally {
+      setDeleting(false);
+      setConfirmDelete(null);
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      {canManage ? (
+        <div className="flex justify-end">
+          <button type="button" onClick={() => setCreating(true)} className="btn btn-primary btn-sm">
+            <Plus className="size-3.5" />
+            New plan
+          </button>
+        </div>
+      ) : null}
+
+      <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
+        {plans.map((plan) => (
+          <article key={plan.id} className="card flex flex-col p-5">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="font-semibold">{plan.name}</h2>
+                  {plan.isDefault ? <span className="badge badge-primary">Default</span> : null}
+                  {plan.isComingSoon ? <span className="badge badge-warning">Coming soon</span> : null}
+                  {!plan.isActive ? <span className="badge badge-muted">Inactive</span> : null}
+                </div>
+                <p className="mono mt-0.5 text-[11px] text-muted-foreground">/{plan.slug}</p>
+              </div>
+              <span className="text-right">
+                <span className="text-lg font-semibold">${(plan.priceCents / 100).toFixed(2)}</span>
+                <span className="block text-[11px] text-muted-foreground">{plan.billingInterval.replace(/_/g, " ")}</span>
+              </span>
+            </div>
+            {plan.description ? <p className="mt-2 text-xs leading-relaxed text-muted-foreground">{plan.description}</p> : null}
+            <dl className="mt-4 grid grid-cols-2 gap-2 text-xs">
+              <div className="rounded-lg bg-muted/40 p-2">
+                <dt className="text-muted-foreground">Per file</dt>
+                <dd className="mt-0.5 font-medium">{formatBytes(plan.maxFileSizeBytes)}</dd>
+              </div>
+              <div className="rounded-lg bg-muted/40 p-2">
+                <dt className="text-muted-foreground">Per upload</dt>
+                <dd className="mt-0.5 font-medium">{formatBytes(plan.maxUploadSizeBytes)}</dd>
+              </div>
+              <div className="rounded-lg bg-muted/40 p-2">
+                <dt className="text-muted-foreground">Files</dt>
+                <dd className="mt-0.5 font-medium">{plan.maxFilesPerUpload}</dd>
+              </div>
+              <div className="rounded-lg bg-muted/40 p-2">
+                <dt className="text-muted-foreground">Uploads used</dt>
+                <dd className="mt-0.5 font-medium">{usage[plan.id] ?? 0}</dd>
+              </div>
+            </dl>
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {Object.entries(plan.features).filter(([, enabled]) => enabled).map(([key]) => (
+                <span key={key} className="badge badge-muted">
+                  {FEATURE_LABELS[key] ?? key}
+                </span>
+              ))}
+            </div>
+            {canManage ? (
+              <div className="mt-auto flex gap-2 pt-4">
+                <button type="button" onClick={() => setEditing(plan)} className="btn btn-secondary btn-sm flex-1">
+                  <Pencil className="size-3.5" />
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(plan)}
+                  disabled={plan.isDefault}
+                  className="btn btn-secondary btn-sm text-destructive"
+                  aria-label={`Delete ${plan.name}`}
+                >
+                  <Trash2 className="size-3.5" />
+                </button>
+              </div>
+            ) : null}
+          </article>
+        ))}
+      </div>
+
+      {plans.length === 0 ? (
+        <div className="card p-8 text-center">
+          <CreditCard className="mx-auto size-7 text-muted-foreground" />
+          <h2 className="mt-3 font-medium">No plans configured</h2>
+          <p className="mt-1 text-sm text-muted-foreground">Create a guest plan before uploads can be accepted.</p>
+        </div>
+      ) : null}
+
+      {creating || editing ? (
+        <PlanEditor
+          key={editing?.id ?? "new"}
+          plan={editing}
+          onClose={() => {
+            setCreating(false);
+            setEditing(null);
+          }}
+          onSaved={() => {
+            setCreating(false);
+            setEditing(null);
+            router.refresh();
+          }}
+        />
+      ) : null}
+
+      <ConfirmDialog
+        open={Boolean(confirmDelete)}
+        onOpenChange={(open) => !open && setConfirmDelete(null)}
+        title="Delete this plan?"
+        description={confirmDelete ? `${confirmDelete.name} will be removed. Plans used by uploads cannot be deleted.` : undefined}
+        confirmLabel="Delete plan"
+        danger
+        pending={deleting}
+        onConfirm={() => (confirmDelete ? remove(confirmDelete) : undefined)}
+      />
+    </div>
+  );
+}
+
+function PlanEditor({
+  plan,
+  onClose,
+  onSaved,
+}: {
+  plan: PlanRecord | null;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const { toast } = useToast();
+  const [form, setForm] = useState({
+    slug: plan?.slug ?? "",
+    name: plan?.name ?? "",
+    description: plan?.description ?? "",
+    priceDollars: plan ? (plan.priceCents / 100).toFixed(2) : "0.00",
+    currency: plan?.currency ?? "USD",
+    billingInterval: plan?.billingInterval ?? "month",
+    maxFileSizeMB: plan ? mb(plan.maxFileSizeBytes) : "100",
+    maxUploadMB: plan ? mb(plan.maxUploadSizeBytes) : "500",
+    maxFiles: String(plan?.maxFilesPerUpload ?? 20),
+    maxCollectionMB: plan ? mb(plan.maxCollectionSizeBytes) : "500",
+    expirations: (plan?.allowedExpirationHours ?? [1, 24, 168]).join(", "),
+    downloadLimits: (plan?.downloadLimits ?? [5, 25, 0]).join(", "),
+    displayOrder: String(plan?.displayOrder ?? 0),
+    isActive: plan?.isActive ?? true,
+    isComingSoon: plan?.isComingSoon ?? false,
+    isDefault: plan?.isDefault ?? false,
+    features: { ...(plan?.features ?? { passwordProtection: true, collections: true }) } as Record<string, boolean>,
+  });
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+
+  function set<K extends keyof typeof form>(key: K, value: (typeof form)[K]) {
+    setForm((current) => ({ ...current, [key]: value }));
+  }
+
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    setPending(true);
+    setError(null);
+    const expirations = form.expirations.split(",").map((value) => Number(value.trim())).filter((value) => Number.isInteger(value) && value > 0);
+    const limits = form.downloadLimits.split(",").map((value) => Number(value.trim())).filter((value) => Number.isInteger(value) && value >= 0);
+    if (expirations.length === 0) {
+      setError("Add at least one expiration duration in hours.");
+      setPending(false);
+      return;
+    }
+    if (limits.length === 0) {
+      setError("Add at least one download limit. Use 0 for unlimited.");
+      setPending(false);
+      return;
+    }
+    const payload = {
+      slug: form.slug,
+      name: form.name,
+      description: form.description || undefined,
+      priceCents: Math.round(Number(form.priceDollars) * 100),
+      currency: form.currency,
+      billingInterval: form.billingInterval,
+      maxFileSizeBytes: toBytes(form.maxFileSizeMB),
+      maxUploadSizeBytes: toBytes(form.maxUploadMB),
+      maxFilesPerUpload: Number(form.maxFiles),
+      maxCollectionSizeBytes: toBytes(form.maxCollectionMB),
+      allowedExpirationHours: expirations,
+      downloadLimits: limits,
+      features: form.features,
+      isActive: form.isActive,
+      isComingSoon: form.isComingSoon,
+      isDefault: form.isDefault,
+      displayOrder: Number(form.displayOrder),
+    };
+    try {
+      const response = await fetch(plan ? `/api/admin/plans/${plan.id}` : "/api/admin/plans", {
+        method: plan ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const body = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
+      if (!response.ok) {
+        setError(body?.error?.message ?? "The plan could not be saved.");
+        return;
+      }
+      toast({ title: plan ? "Plan updated" : "Plan created", variant: "success" });
+      onSaved();
+    } catch {
+      setError("Network error. Please try again.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4">
+      <div className="max-h-[90dvh] w-full max-w-2xl overflow-y-auto rounded-2xl border bg-card shadow-xl">
+        <div className="sticky top-0 flex items-center justify-between border-b bg-card px-5 py-3">
+          <h2 className="font-semibold">{plan ? `Edit ${plan.name}` : "New plan"}</h2>
+          <button type="button" onClick={onClose} className="rounded p-1 text-muted-foreground hover:bg-muted" aria-label="Close">
+            <X className="size-4" />
+          </button>
+        </div>
+        <form onSubmit={submit} className="space-y-4 p-5">
+          {error ? (
+            <div role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
+              <AlertCircle className="mt-0.5 size-4 shrink-0" />
+              {error}
+            </div>
+          ) : null}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <label className="label" htmlFor="plan-name">Name</label>
+              <input id="plan-name" className="input" value={form.name} onChange={(event) => set("name", event.target.value)} required />
+            </div>
+            <div className="space-y-1.5">
+              <label className="label" htmlFor="plan-slug">Slug</label>
+              <input id="plan-slug" className="input mono" value={form.slug} onChange={(event) => set("slug", event.target.value)} required pattern="[a-z0-9-]+" />
+            </div>
+            <div className="space-y-1.5 sm:col-span-2">
+              <label className="label" htmlFor="plan-description">Description</label>
+              <textarea id="plan-description" className="textarea" rows={2} value={form.description} onChange={(event) => set("description", event.target.value)} maxLength={500} />
+            </div>
+            <div className="space-y-1.5">
+              <label className="label" htmlFor="plan-price">Price (USD)</label>
+              <input id="plan-price" type="number" min="0" step="0.01" className="input" value={form.priceDollars} onChange={(event) => set("priceDollars", event.target.value)} />
+            </div>
+            <div className="space-y-1.5">
+              <label className="label" htmlFor="plan-interval">Billing interval</label>
+              <select id="plan-interval" className="select" value={form.billingInterval} onChange={(event) => set("billingInterval", event.target.value as typeof form.billingInterval)}>
+                <option value="month">Monthly</option>
+                <option value="year">Yearly</option>
+                <option value="one_time">One time</option>
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <label className="label" htmlFor="plan-file">Max file size (MB)</label>
+              <input id="plan-file" type="number" min="1" className="input" value={form.maxFileSizeMB} onChange={(event) => set("maxFileSizeMB", event.target.value)} />
+            </div>
+            <div className="space-y-1.5">
+              <label className="label" htmlFor="plan-upload">Max upload size (MB)</label>
+              <input id="plan-upload" type="number" min="1" className="input" value={form.maxUploadMB} onChange={(event) => set("maxUploadMB", event.target.value)} />
+            </div>
+            <div className="space-y-1.5">
+              <label className="label" htmlFor="plan-files">Max files per upload</label>
+              <input id="plan-files" type="number" min="1" max="1000" className="input" value={form.maxFiles} onChange={(event) => set("maxFiles", event.target.value)} />
+            </div>
+            <div className="space-y-1.5">
+              <label className="label" htmlFor="plan-collection">Max collection size (MB)</label>
+              <input id="plan-collection" type="number" min="1" className="input" value={form.maxCollectionMB} onChange={(event) => set("maxCollectionMB", event.target.value)} />
+            </div>
+            <div className="space-y-1.5">
+              <label className="label" htmlFor="plan-expirations">Expiration options (hours)</label>
+              <input id="plan-expirations" className="input mono" value={form.expirations} onChange={(event) => set("expirations", event.target.value)} placeholder="1, 24, 168" />
+            </div>
+            <div className="space-y-1.5">
+              <label className="label" htmlFor="plan-limits">Download limits (0 = unlimited)</label>
+              <input id="plan-limits" className="input mono" value={form.downloadLimits} onChange={(event) => set("downloadLimits", event.target.value)} placeholder="1, 5, 25, 0" />
+            </div>
+            <div className="space-y-1.5">
+              <label className="label" htmlFor="plan-order">Display order</label>
+              <input id="plan-order" type="number" min="0" max="1000" className="input" value={form.displayOrder} onChange={(event) => set("displayOrder", event.target.value)} />
+            </div>
+          </div>
+
+          <fieldset className="space-y-2 rounded-lg border p-3">
+            <legend className="px-1 text-xs font-medium text-muted-foreground">Features</legend>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {Object.entries(FEATURE_LABELS).map(([key, label]) => (
+                <label key={key} className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(form.features[key])}
+                    onChange={(event) => set("features", { ...form.features, [key]: event.target.checked })}
+                    className="size-4 rounded border-input accent-primary"
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+
+          <fieldset className="space-y-2 rounded-lg border p-3">
+            <legend className="px-1 text-xs font-medium text-muted-foreground">Availability</legend>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={form.isActive} onChange={(event) => set("isActive", event.target.checked)} className="size-4 rounded border-input accent-primary" />
+              Active
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={form.isComingSoon} onChange={(event) => set("isComingSoon", event.target.checked)} className="size-4 rounded border-input accent-primary" />
+              Coming soon
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={form.isDefault} onChange={(event) => set("isDefault", event.target.checked)} className="size-4 rounded border-input accent-primary" />
+              Default guest plan
+            </label>
+          </fieldset>
+
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={onClose} className="btn btn-secondary">
+              Cancel
+            </button>
+            <button type="submit" disabled={pending} className="btn btn-primary">
+              {pending ? "Saving…" : plan ? "Save changes" : "Create plan"}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

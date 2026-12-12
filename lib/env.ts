@@ -1,37 +1,39 @@
-// Define the type explicitly for better type safety
-interface EnvConfig {
-  supabaseUrl: string;
-  supabaseAnonKey: string;
-  supabaseServiceKey: string;
-  filebaseEndpoint: string;
-  filebaseBucket: string;
-  filebaseKey: string;
-  filebaseSecret: string;
-}
+import { z } from "zod";
 
-// Helper function to validate required environment variables
-function getRequiredEnvVar(key: string): string {
-  const value = process.env[key];
-  if (!value) {
-    throw new Error(`Missing required environment variable: ${key}`);
+const serverEnvSchema = z.object({
+  NEXT_PUBLIC_APP_URL: z.string().min(1),
+  DATABASE_URL: z.string().min(1),
+  DATABASE_URL_POOLED: z.string().min(1).optional(),
+  AWS_ENDPOINT_URL_S3: z.string().min(1),
+  AWS_ACCESS_KEY_ID: z.string().min(1),
+  AWS_SECRET_ACCESS_KEY: z.string().min(1),
+  AWS_REGION: z.string().min(1),
+  S3_BUCKET: z.string().min(1),
+  AUTH_SECRET: z.string().min(32),
+  ADMIN_USERNAME: z.string().min(1),
+  ADMIN_PASSWORD: z.string().min(8),
+  ADMIN_SESSION_SECRET: z.string().min(32),
+});
+
+export type ServerEnv = z.infer<typeof serverEnvSchema>;
+
+let cached: ServerEnv | null = null;
+
+export function getEnv(): ServerEnv {
+  if (cached) return cached;
+  const parsed = serverEnvSchema.safeParse(process.env);
+  if (!parsed.success) {
+    const invalid = parsed.error.issues.map((issue) => issue.path.join(".")).join(", ");
+    throw new Error(`Invalid or missing environment variables: ${invalid}`);
   }
-  return value;
+  cached = parsed.data;
+  return cached;
 }
 
-// Helper for optional env vars with defaults
-function getOptionalEnvVar(key: string, defaultValue: string): string {
-  return process.env[key] || defaultValue;
+export function appUrl(): string {
+  return (process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000").replace(/\/+$/, "");
 }
 
-export const env: EnvConfig = {
-  // Supabase - required
-  supabaseUrl: getRequiredEnvVar('NEXT_PUBLIC_SUPABASE_URL'),
-  supabaseAnonKey: getRequiredEnvVar('NEXT_PUBLIC_SUPABASE_ANON_KEY'),
-  supabaseServiceKey: getRequiredEnvVar('SUPABASE_SERVICE_ROLE_KEY'),
-  
-  // Filebase - required except endpoint which has a default
-  filebaseEndpoint: getOptionalEnvVar('FILEBASE_ENDPOINT', 'https://s3.filebase.com'),
-  filebaseBucket: getRequiredEnvVar('FILEBASE_BUCKET'),
-  filebaseKey: getRequiredEnvVar('FILEBASE_ACCESS_KEY'),
-  filebaseSecret: getRequiredEnvVar('FILEBASE_SECRET_KEY'),
-};
+export function absoluteUrl(path: string): string {
+  return `${appUrl()}${path.startsWith("/") ? path : `/${path}`}`;
+}
