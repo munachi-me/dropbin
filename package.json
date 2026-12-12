@@ -1,33 +1,52 @@
 {
   "name": "dropbin",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
+  "description": "Guest-first file sharing with public share links and private management links.",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "db:migrate": "tsx scripts/migrate.ts",
+    "db:seed": "tsx scripts/seed.ts",
+    "db:setup": "npm run db:migrate && npm run db:seed",
+    "storage:setup": "tsx scripts/storage-setup.ts",
+    "cleanup": "tsx scripts/cleanup.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1095.0",
-    "@aws-sdk/s3-request-presigner": "^3.1095.0",
-    "@gsap/react": "^2.1.2",
-    "@supabase/supabase-js": "^2.110.9",
-    "gsap": "^3.15.0",
+    "@aws-sdk/s3-presigned-post": "^3.1095.0",
+    "archiver": "^7.0.1",
+    "clsx": "^2.1.1",
+    "file-type": "^21.0.0",
+    "geist": "^1.5.1",
+    "lucide-react": "^0.552.0",
     "next": "16.2.11",
+    "pg": "^8.16.3",
+    "qrcode": "^1.5.4",
     "react": "19.2.4",
     "react-dom": "19.2.4",
-    "react-icons": "^5.7.0",
-    "uuid": "^14.0.1"
+    "tailwind-merge": "^3.3.1",
+    "zod": "^4.1.12"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
+    "@types/archiver": "^6.0.3",
     "@types/node": "^20",
+    "@types/pg": "^8.15.5",
+    "@types/qrcode": "^1.5.5",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "dotenv": "^17.2.3",
     "eslint": "^9",
     "eslint-config-next": "16.2.11",
     "tailwindcss": "^4",
-    "typescript": "^5"
+    "tsx": "^4.20.6",
+    "typescript": "^5",
+    "vitest": "^3.2.4"
   }
 }

@@ -1,56 +1,53 @@
 import type { Metadata, Viewport } from "next";
-import { Space_Grotesk, Inter, JetBrains_Mono } from "next/font/google";
+import { GeistSans } from "geist/font/sans";
+import { GeistMono } from "geist/font/mono";
+import { ToastProvider } from "@/components/ui/toast";
+import { appUrl } from "@/lib/env";
 import "./globals.css";
-import Nav from "@/components/nav";
-import Footer from "@/components/footer";
 
 export const metadata: Metadata = {
-  title: { default: 'DropBin — Drop. Share. Done.', template: '%s | DropBin' },
-  description: "Share files in seconds. Fast, temporary file sharing, made effortless. Upload any file via drag or drop, and get a shareable secure link instantly. Files auto-delete so you never have to clean up.",
-  authors: [{ name: "DropBin by Munachi", url: "https://github.com/munachi-prime/dropbin.git" }],
-  icons: "/dropbin_icon.png",
-  
+  metadataBase: new URL(appUrl()),
+  title: {
+    default: "DropBin — Share files without an account",
+    template: "%s · DropBin",
+  },
+  description:
+    "Upload files without registering. Every upload gets a public download link and a private management link for deleting files or adding more.",
+  applicationName: "DropBin",
+  keywords: ["file sharing", "send large files", "temporary file sharing", "guest upload", "file transfer"],
   openGraph: {
+    title: "DropBin — Share files without an account",
+    description:
+      "Guest-first file sharing with public download links and private management links. No registration required.",
     type: "website",
-    title: "DropBin — Drop. Share. Done.",
-    description: "Share files in seconds. Fast, temporary file sharing, made effortless. Upload any file via drag or drop, and get a shareable secure link instantly. Files auto-delete so you never have to clean up.",
-  }
+    url: appUrl(),
+    siteName: "DropBin",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "DropBin — Share files without an account",
+    description: "Public download links, private management links, no registration.",
+  },
+  robots: { index: true, follow: true },
 };
+
 export const viewport: Viewport = {
-  width: "device-width",
-  initialScale: 1,
-}
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
+    { media: "(prefers-color-scheme: dark)", color: "#0c0e14" },
+  ],
+};
 
-const space_grotesk = Space_Grotesk({
-  variable: "--font-display",
-  subsets: ["latin"],
-});
+const themeScript = `(function(){try{var s=localStorage.getItem('dropbin-theme');var d=s?s==='dark':window.matchMedia('(prefers-color-scheme: dark)').matches;document.documentElement.classList.toggle('dark',d);}catch(e){}})();`;
 
-const inter = Inter({
-  variable: "--font-body",
-  subsets: ["latin"],
-});
-
-const jetbrains_mono = JetBrains_Mono({
-  variable: "--font-mono",
-  subsets: ["latin"],
-});
-
-export default function RootLayout({
-  children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
-
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${space_grotesk.variable} ${inter.variable} ${jetbrains_mono.variable} h-full antialiased`}>
-      <body className={`min-h-full flex flex-col`}>
-        <input type="checkbox" id="theme" className="hidden" />
-        <div className="root">
-          <Nav />
-          {children}
-          <Footer />
-        </div>
+    <html lang="en" suppressHydrationWarning className={`${GeistSans.variable} ${GeistMono.variable}`}>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+      </head>
+      <body className="flex min-h-dvh flex-col">
+        <ToastProvider>{children}</ToastProvider>
       </body>
     </html>
   );

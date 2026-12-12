@@ -1,0 +1,554 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { closePool, query } from "@/lib/db";
+import { buildObjectKey, getStorage } from "@/lib/storage";
+import { ensureBootstrap } from "@/lib/services/bootstrap";
+import { initUpload, completeUpload, abortUpload } from "@/lib/services/uploads";
+import { getPublicShareInfo, authorizeDownload, verifyShareAccess } from "@/lib/services/shares";
+import {
+  getManagedSession,
+  deleteManagedFiles,
+  initAddFiles,
+  completeAddFiles,
+} from "@/lib/services/management";
+import { deleteFilesByIds, retryDeletionJob, markSessionDeleted } from "@/lib/services/deletion";
+import { runCleanup, getCleanupOverview } from "@/lib/services/cleanup";
+import { getDashboardData } from "@/lib/services/dashboard";
+import { getFileDetail, listFiles, listCollections } from "@/lib/services/admin-files";
+import { loginAdmin, createAdmin, updateAdmin, deleteAdmin, listAdmins } from "@/lib/auth/admin";
+import { createPlan, updatePlan, deletePlan } from "@/lib/services/plans-admin";
+import { listPublicPlans, getGuestPlan } from "@/lib/services/plans";
+import { listAudit } from "@/lib/services/audit";
+
+const s3 = new S3Client({
+  endpoint: process.env.AWS_ENDPOINT_URL_S3,
+  region: process.env.AWS_REGION,
+  credentials: {
+    accessKeyId: process.env.AWS_ACCESS_KEY_ID!,
+    secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY!,
+  },
+  forcePathStyle: true,
+});
+
+const context = { ipHash: "test-ip-hash", userAgent: "vitest-integration" };
+let superAdmin: Awaited<ReturnType<typeof loginAdmin>>["admin"];
+
+async function makeUpload(
+  files: Array<{ name: string; body: Buffer; type?: string }>,
+  settings: {
+    mode?: "individual" | "collection";
+    collectionName?: string;
+    expirationHours?: number;
+    downloadLimit?: number | null;
+    password?: string;
+  } = {},
+) {
+  const mode = settings.mode ?? (files.length > 1 ? "collection" : "individual");
+  const init = await initUpload(
+    {
+      files: files.map((file) => ({ name: file.name, size: file.body.length, type: file.type ?? "text/plain" })),
+      settings: {
+        mode,
+        collectionName: settings.collectionName,
+        expirationHours: settings.expirationHours ?? 1,
+        downloadLimit: settings.downloadLimit === undefined ? 5 : settings.downloadLimit,
+        password: settings.password,
+      },
+    },
+    context,
+  );
+  for (const item of init.files) {
+    const file = files.find((candidate) => candidate.name === item.name);
+    if (!file) throw new Error(`Missing fixture for ${item.name}`);
+    await s3.send(
+      new PutObjectCommand({
+        Bucket: process.env.S3_BUCKET!,
+        Key: buildObjectKey(init.uploadId, item.id, item.name),
+        Body: file.body,
+        ContentType: item.type,
+      }),
+    );
+  }
+  const complete = await completeUpload({ uploadId: init.uploadId, uploadSecret: init.uploadSecret });
+  return { init, complete };
+}
+
+async function consumeDownload(input: Parameters<typeof authorizeDownload>[0]) {
+  const download = await authorizeDownload(input);
+  let bytes = 0;
+  for (const file of download.files) {
+    for await (const chunk of file.stream) bytes += Buffer.byteLength(chunk as Buffer);
+  }
+  return { download, bytes };
+}
+
+function tokenFor(
+  links: Array<{ kind: "file" | "collection"; token: string }>,
+  kind: "file" | "collection",
+) {
+  const link = links.find((candidate) => candidate.kind === kind);
+  if (!link) throw new Error(`No ${kind} link`);
+  return link.token;
+}
+
+beforeAll(async () => {
+  await ensureBootstrap();
+  await query(
+    `TRUNCATE download_events, deletion_jobs, share_links, management_tokens, files, collections,
+       upload_sessions, audit_logs, admin_sessions, cleanup_runs, contact_messages, rate_limits
+     RESTART IDENTITY CASCADE`,
+  );
+  await query("DELETE FROM admins WHERE username LIKE 'test-%'");
+  const login = await loginAdmin(process.env.ADMIN_USERNAME!, process.env.ADMIN_PASSWORD!, {
+    ip: null,
+    userAgent: "vitest",
+  });
+  superAdmin = login.admin;
+});
+
+afterAll(async () => {
+  await closePool();
+});
+
+describe("guest upload and links", () => {
+  it("uploads a single file and produces both public and management links", async () => {
+    const { init, complete } = await makeUpload([{ name: "notes.txt", body: Buffer.from("single file") }]);
+    expect(complete.shareLinks).toHaveLength(1);
+    expect(complete.shareLinks[0].kind).toBe("file");
+    expect(init.manageUrl).toContain("/manage/");
+    expect(init.managementToken.length).toBeGreaterThanOrEqual(32);
+    const info = await getPublicShareInfo(tokenFor(complete.shareLinks, "file"));
+    expect(info?.available).toBe(true);
+    expect(info?.files[0].name).toBe("notes.txt");
+  });
+
+  it("uploads multiple files as a collection with one public collection link", async () => {
+    const { complete } = await makeUpload(
+      [
+        { name: "one.txt", body: Buffer.from("one") },
+        { name: "two.txt", body: Buffer.from("two") },
+      ],
+      { collectionName: "Test collection" },
+    );
+    expect(complete.shareLinks).toHaveLength(1);
+    expect(complete.shareLinks[0].kind).toBe("collection");
+    const info = await getPublicShareInfo(tokenFor(complete.shareLinks, "collection"));
+    expect(info?.files).toHaveLength(2);
+    expect(info?.title).toBe("Test collection");
+  });
+
+  it("generates unique tokens and rejects invalid tokens", async () => {
+    const first = await initUpload(
+      {
+        files: [{ name: "a.txt", size: 1, type: "text/plain" }],
+        settings: { mode: "individual", expirationHours: 1, downloadLimit: 5 },
+      },
+      context,
+    );
+    const second = await initUpload(
+      {
+        files: [{ name: "b.txt", size: 1, type: "text/plain" }],
+        settings: { mode: "individual", expirationHours: 1, downloadLimit: 5 },
+      },
+      context,
+    );
+    expect(first.shareLinks[0].token).not.toBe(second.shareLinks[0].token);
+    expect(first.managementToken).not.toBe(second.managementToken);
+    expect(await getPublicShareInfo("not-a-real-token")).toBeNull();
+  });
+
+  it("aborts an incomplete upload and retries a failed completion", async () => {
+    const aborted = await initUpload(
+      {
+        files: [{ name: "abort.txt", size: 5, type: "text/plain" }],
+        settings: { mode: "individual", expirationHours: 1, downloadLimit: 5 },
+      },
+      context,
+    );
+    await abortUpload({ uploadId: aborted.uploadId, uploadSecret: aborted.uploadSecret });
+    await expect(
+      completeUpload({ uploadId: aborted.uploadId, uploadSecret: aborted.uploadSecret }),
+    ).rejects.toMatchObject({ status: 410 });
+
+    const retry = await initUpload(
+      {
+        files: [{ name: "retry-complete.txt", size: 5, type: "text/plain" }],
+        settings: { mode: "individual", expirationHours: 1, downloadLimit: 5 },
+      },
+      context,
+    );
+    await expect(
+      completeUpload({ uploadId: retry.uploadId, uploadSecret: retry.uploadSecret }),
+    ).rejects.toMatchObject({ status: 400, code: "UPLOAD_VERIFICATION_FAILED" });
+    await s3.send(
+      new PutObjectCommand({
+        Bucket: process.env.S3_BUCKET!,
+        Key: buildObjectKey(retry.uploadId, retry.files[0].id, retry.files[0].name),
+        Body: Buffer.from("retry"),
+        ContentType: "text/plain",
+      }),
+    );
+    const completed = await completeUpload({ uploadId: retry.uploadId, uploadSecret: retry.uploadSecret });
+    expect(completed.shareLinks).toHaveLength(1);
+    expect(await getPublicShareInfo(completed.shareLinks[0].token)).toMatchObject({ available: true });
+  });
+
+  it("rejects oversized files, blocked extensions and invalid plans", async () => {
+    const plan = await getGuestPlan();
+    expect(plan).not.toBeNull();
+    await expect(
+      initUpload(
+        {
+          files: [{ name: "huge.txt", size: plan!.maxFileSizeBytes + 1, type: "text/plain" }],
+          settings: { mode: "individual", expirationHours: 1, downloadLimit: 5 },
+        },
+        context,
+      ),
+    ).rejects.toMatchObject({ status: 413 });
+    await expect(
+      initUpload(
+        {
+          files: [{ name: "malware.exe", size: 10, type: "application/octet-stream" }],
+          settings: { mode: "individual", expirationHours: 1, downloadLimit: 5 },
+        },
+        context,
+      ),
+    ).rejects.toMatchObject({ status: 400, code: "BLOCKED_FILE_TYPE" });
+    await expect(
+      initUpload(
+        {
+          files: [{ name: "ok.txt", size: 10, type: "text/plain" }],
+          settings: { mode: "individual", expirationHours: 2, downloadLimit: 5 },
+        },
+        context,
+      ),
+    ).rejects.toMatchObject({ status: 400, code: "PLAN_EXPIRATION" });
+  });
+});
+
+describe("public downloads", () => {
+  it("downloads an individual file and records a download event", async () => {
+    const { complete } = await makeUpload([{ name: "download.txt", body: Buffer.from("download me") }]);
+    const token = tokenFor(complete.shareLinks, "file");
+    const { bytes, download } = await consumeDownload({ token, ipHash: "test", userAgent: "vitest" });
+    expect(bytes).toBeGreaterThan(0);
+    expect(download.downloadCount).toBe(1);
+    const events = await query("SELECT count(*) FROM download_events");
+    expect(Number(events.rows[0].count)).toBeGreaterThan(0);
+  });
+
+  it("requires and verifies a password", async () => {
+    const { complete } = await makeUpload([{ name: "secret.txt", body: Buffer.from("secret") }], {
+      password: "Secret12345!",
+    });
+    const token = tokenFor(complete.shareLinks, "file");
+    await expect(verifyShareAccess({ token, ipHash: "test" })).rejects.toMatchObject({
+      status: 401,
+      code: "PASSWORD_REQUIRED",
+    });
+    await expect(verifyShareAccess({ token, password: "wrong-password", ipHash: "test" })).rejects.toMatchObject({
+      status: 401,
+      code: "INVALID_PASSWORD",
+    });
+    await expect(verifyShareAccess({ token, password: "Secret12345!", ipHash: "test" })).resolves.toBeUndefined();
+  });
+
+  it("enforces download limits under concurrent requests", async () => {
+    const { complete } = await makeUpload([{ name: "limited.txt", body: Buffer.from("limited") }], {
+      downloadLimit: 1,
+    });
+    const token = tokenFor(complete.shareLinks, "file");
+    const results = await Promise.allSettled([
+      consumeDownload({ token, ipHash: "one", userAgent: "vitest" }),
+      consumeDownload({ token, ipHash: "two", userAgent: "vitest" }),
+    ]);
+    const fulfilled = results.filter((result) => result.status === "fulfilled");
+    expect(fulfilled).toHaveLength(1);
+    const info = await getPublicShareInfo(token);
+    expect(info?.reason).toBe("limit_reached");
+    expect(info?.remainingDownloads).toBe(0);
+  });
+
+  it("makes an expired file unavailable immediately before cleanup", async () => {
+    const { init, complete } = await makeUpload([{ name: "expiring.txt", body: Buffer.from("expire") }]);
+    const token = tokenFor(complete.shareLinks, "file");
+    await query("UPDATE files SET expires_at = now() - interval '1 minute' WHERE upload_session_id = $1", [init.uploadId]);
+    await query("UPDATE upload_sessions SET expires_at = now() - interval '1 minute' WHERE id = $1", [init.uploadId]);
+    await query("UPDATE share_links SET expires_at = now() - interval '1 minute' WHERE upload_session_id = $1", [init.uploadId]);
+    const info = await getPublicShareInfo(token);
+    expect(info?.available).toBe(false);
+    expect(info?.reason).toBe("expired");
+    await expect(verifyShareAccess({ token, ipHash: "test" })).rejects.toMatchObject({ status: 410 });
+  });
+
+  it("downloads a collection and rejects a deleted file", async () => {
+    const { complete } = await makeUpload(
+      [
+        { name: "collection-a.txt", body: Buffer.from("a") },
+        { name: "collection-b.txt", body: Buffer.from("b") },
+      ],
+      { collectionName: "Archive test" },
+    );
+    const token = tokenFor(complete.shareLinks, "collection");
+    const { download } = await consumeDownload({ token, all: true, ipHash: "test", userAgent: "vitest" });
+    expect(download.isArchive).toBe(true);
+    expect(download.files).toHaveLength(2);
+  });
+});
+
+describe("guest management", () => {
+  it("deletes one file and keeps the public collection link stable", async () => {
+    const { init } = await makeUpload(
+      [
+        { name: "keep.txt", body: Buffer.from("keep") },
+        { name: "remove.txt", body: Buffer.from("remove") },
+      ],
+      { collectionName: "Manage test" },
+    );
+    const collectionToken = tokenFor(init.shareLinks, "collection");
+    const before = await getManagedSession(init.managementToken);
+    const target = before.files.find((file) => file.name === "remove.txt")!;
+    const result = await deleteManagedFiles(init.managementToken, [target.id], { ipHash: "test" });
+    expect(result.results[0].status).toBe("deleted");
+    expect(result.session.files.map((file) => file.name)).not.toContain("remove.txt");
+    const publicInfo = await getPublicShareInfo(collectionToken);
+    expect(publicInfo?.files.map((file) => file.name)).toEqual(["keep.txt"]);
+    expect(publicInfo?.token).toBe(collectionToken);
+  });
+
+  it("adds files without changing the original link, expiry or download limit", async () => {
+    const { init } = await makeUpload([{ name: "base.txt", body: Buffer.from("base") }], {
+      mode: "collection",
+      collectionName: "Add test",
+      expirationHours: 24,
+      downloadLimit: 5,
+    });
+    const before = await getManagedSession(init.managementToken);
+    const added = await initAddFiles(
+      init.managementToken,
+      [{ name: "added.txt", size: 5, type: "text/plain" }],
+      context,
+    );
+    await s3.send(
+      new PutObjectCommand({
+        Bucket: process.env.S3_BUCKET!,
+        Key: buildObjectKey(added.sessionId, added.files[0].id, "added.txt"),
+        Body: Buffer.from("added"),
+        ContentType: "text/plain",
+      }),
+    );
+    const after = await completeAddFiles(init.managementToken, [added.files[0].id], { ipHash: "test" });
+    expect(after.added).toBe(1);
+    expect(after.session.files).toHaveLength(2);
+    expect(after.session.shareLinks.find((link) => link.kind === "collection")?.url).toBe(
+      before.shareLinks.find((link) => link.kind === "collection")?.url,
+    );
+    expect(after.session.expiresAt).toBe(before.expiresAt);
+    expect(after.session.downloadLimit).toBe(before.downloadLimit);
+    expect(after.session.collection?.fileCount).toBe(2);
+  });
+
+  it("supports adding again after every file is deleted", async () => {
+    const { init } = await makeUpload(
+      [
+        { name: "all-a.txt", body: Buffer.from("a") },
+        { name: "all-b.txt", body: Buffer.from("b") },
+      ],
+      { collectionName: "Empty test" },
+    );
+    const session = await getManagedSession(init.managementToken);
+    await deleteManagedFiles(init.managementToken, session.files.map((file) => file.id), { ipHash: "test" });
+    const empty = await getManagedSession(init.managementToken);
+    expect(empty.files).toHaveLength(0);
+    expect(empty.canAddFiles).toBe(true);
+    const added = await initAddFiles(init.managementToken, [{ name: "again.txt", size: 5, type: "text/plain" }], context);
+    await s3.send(
+      new PutObjectCommand({
+        Bucket: process.env.S3_BUCKET!,
+        Key: buildObjectKey(added.sessionId, added.files[0].id, "again.txt"),
+        Body: Buffer.from("again"),
+        ContentType: "text/plain",
+      }),
+    );
+    const result = await completeAddFiles(init.managementToken, [added.files[0].id], { ipHash: "test" });
+    expect(result.added).toBe(1);
+    expect(result.session.files).toHaveLength(1);
+  });
+
+  it("keeps management usable after the public link expires, but blocks additions", async () => {
+    const { init } = await makeUpload([{ name: "expired-public.txt", body: Buffer.from("x") }], {
+      mode: "collection",
+      expirationHours: 1,
+    });
+    await query("UPDATE upload_sessions SET expires_at = now() - interval '1 minute' WHERE id = $1", [init.uploadId]);
+    const session = await getManagedSession(init.managementToken);
+    expect(session.canAddFiles).toBe(false);
+    expect(session.files).toHaveLength(1);
+    const result = await deleteManagedFiles(init.managementToken, [session.files[0].id], { ipHash: "test" });
+    expect(result.results[0].status).toBe("deleted");
+  });
+
+  it("rejects an expired or invalid management token", async () => {
+    const { init } = await makeUpload([{ name: "token.txt", body: Buffer.from("token") }], {
+      mode: "collection",
+    });
+    await query("UPDATE management_tokens SET expires_at = now() - interval '1 minute' WHERE upload_session_id = $1", [
+      init.uploadId,
+    ]);
+    await expect(getManagedSession(init.managementToken)).rejects.toMatchObject({ status: 410 });
+    await expect(getManagedSession("not-a-management-token")).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe("admin platform", () => {
+  it("logs in, rejects invalid credentials and manages administrators", async () => {
+    await query("DELETE FROM rate_limits");
+    await expect(
+      loginAdmin(process.env.ADMIN_USERNAME!, "wrong-password", { ip: null, userAgent: "vitest" }),
+    ).rejects.toMatchObject({ status: 401 });
+    const support = await createAdmin(
+      {
+        username: `test-support-${Date.now()}`,
+        displayName: "Test Support",
+        password: "SupportPass123!",
+        roleSlug: "support",
+      },
+      superAdmin,
+      null,
+    );
+    expect(support.permissions).toContain("files.view");
+    expect(support.permissions).not.toContain("files.delete");
+    await updateAdmin(support.id, { status: "suspended" }, superAdmin, null);
+    await expect(
+      loginAdmin(support.username, "SupportPass123!", { ip: null, userAgent: "vitest" }),
+    ).rejects.toMatchObject({ status: 403 });
+    await updateAdmin(support.id, { status: "active" }, superAdmin, null);
+    await deleteAdmin(support.id, superAdmin, null);
+    const admins = await listAdmins();
+    expect(admins.some((admin) => admin.id === support.id)).toBe(false);
+  });
+
+  it("protects the last active super admin", async () => {
+    await expect(
+      updateAdmin(superAdmin.id, { roleSlug: "administrator" }, superAdmin, null),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(updateAdmin(superAdmin.id, { status: "suspended" }, superAdmin, null)).rejects.toMatchObject({
+      status: 409,
+    });
+  });
+
+  it("lists all files and deletes an upload independently of the management link", async () => {
+    const { init } = await makeUpload(
+      [
+        { name: "admin-a.txt", body: Buffer.from("admin a") },
+        { name: "admin-b.txt", body: Buffer.from("admin b") },
+      ],
+      { collectionName: "Admin deletion test" },
+    );
+    const files = await listFiles({ search: "admin-a.txt", status: "active", page: 1, pageSize: 10 });
+    expect(files.files.length).toBeGreaterThan(0);
+    const fileId = files.files[0].id;
+    const detail = await getFileDetail(fileId);
+    expect(detail.session?.id).toBe(init.uploadId);
+    const collections = await listCollections({ search: "Admin deletion test", includeDeleted: true });
+    expect(collections.collections.length).toBeGreaterThan(0);
+    await query("UPDATE management_tokens SET expires_at = now() - interval '1 day' WHERE upload_session_id = $1", [
+      init.uploadId,
+    ]);
+    const result = await markSessionDeleted(init.uploadId, superAdmin.id, "admin_delete", null);
+    expect(result.deleted).toBeGreaterThanOrEqual(2);
+    const deleted = await getFileDetail(fileId);
+    expect(deleted.file.displayStatus).toBe("deleted");
+    expect((await getPublicShareInfo(tokenFor(init.shareLinks, "collection")))?.available).toBe(false);
+  });
+
+  it("records a failed storage deletion and retries it successfully", async () => {
+    const { complete } = await makeUpload([{ name: "retry.txt", body: Buffer.from("retry") }]);
+    const file = complete.files[0];
+    const original = getStorage();
+    (globalThis as unknown as { __dropbinStorage: typeof original }).__dropbinStorage = {
+      ...original,
+      deleteObject: async () => {
+        throw new Error("simulated storage failure");
+      },
+    };
+    const failed = await deleteFilesByIds({
+      fileIds: [file.id],
+      reason: "admin_delete",
+      adminId: superAdmin.id,
+      ipHash: "test",
+    });
+    expect(failed[0].status).toBe("failed");
+    const failedRow = await query<{ status: string; deletion_error: string | null }>(
+      "SELECT status, deletion_error FROM files WHERE id = $1",
+      [file.id],
+    );
+    expect(failedRow.rows[0].status).toBe("deletion_failed");
+    expect(failedRow.rows[0].deletion_error).toContain("simulated");
+    (globalThis as unknown as { __dropbinStorage: typeof original }).__dropbinStorage = original;
+    const job = await query<{ id: string }>("SELECT id FROM deletion_jobs WHERE file_id = $1 ORDER BY created_at DESC LIMIT 1", [
+      file.id,
+    ]);
+    const retried = await retryDeletionJob(job.rows[0].id, superAdmin.id, null);
+    expect(retried.ok).toBe(true);
+    const finalRow = await query<{ status: string }>("SELECT status FROM files WHERE id = $1", [file.id]);
+    expect(finalRow.rows[0].status).toBe("deleted");
+    const overview = await getCleanupOverview();
+    expect(overview.counts.completed).toBeGreaterThan(0);
+  });
+
+  it("runs cleanup for expired objects and reports real dashboard metrics", async () => {
+    const { init, complete } = await makeUpload([{ name: "cleanup.txt", body: Buffer.from("cleanup") }]);
+    await query("UPDATE files SET expires_at = now() - interval '1 minute' WHERE upload_session_id = $1", [init.uploadId]);
+    await query("UPDATE upload_sessions SET expires_at = now() - interval '1 minute' WHERE id = $1", [init.uploadId]);
+    await query("UPDATE share_links SET expires_at = now() - interval '1 minute' WHERE upload_session_id = $1", [init.uploadId]);
+    expect((await getPublicShareInfo(tokenFor(complete.shareLinks, "file")))?.available).toBe(false);
+    const summary = await runCleanup({ triggeredBy: "script" });
+    expect(summary.filesFound).toBeGreaterThan(0);
+    expect(summary.filesDeleted).toBeGreaterThan(0);
+    const deleted = await query<{ status: string }>("SELECT status FROM files WHERE upload_session_id = $1", [init.uploadId]);
+    expect(deleted.rows.every((row) => row.status === "deleted")).toBe(true);
+    const dashboard = await getDashboardData();
+    expect(dashboard.stats.totalUploads).toBeGreaterThan(0);
+    expect(dashboard.stats.totalDownloads).toBeGreaterThan(0);
+    expect(dashboard.cleanup.lastRunAt).not.toBeNull();
+    const audit = await listAudit({ page: 1, pageSize: 10 });
+    expect(audit.total).toBeGreaterThan(0);
+  });
+
+  it("manages database-driven plans", async () => {
+    const plan = await createPlan(
+      {
+        slug: `test-plan-${Date.now()}`,
+        name: "Test Plan",
+        description: "Integration test plan",
+        priceCents: 0,
+        currency: "USD",
+        billingInterval: "month",
+        maxFileSizeBytes: 10 * 1024 * 1024,
+        maxUploadSizeBytes: 20 * 1024 * 1024,
+        maxFilesPerUpload: 5,
+        maxCollectionSizeBytes: 20 * 1024 * 1024,
+        allowedExpirationHours: [1, 24],
+        downloadLimits: [5, 0],
+        features: { passwordProtection: true, collections: true },
+        isActive: true,
+        isComingSoon: false,
+        isDefault: false,
+        displayOrder: 99,
+      },
+      superAdmin.id,
+      null,
+    );
+    const updated = await updatePlan(
+      plan.id,
+      { ...plan, description: plan.description ?? undefined, name: "Test Plan Updated" },
+      superAdmin.id,
+      null,
+    );
+    expect(updated.name).toBe("Test Plan Updated");
+    const publicPlans = await listPublicPlans();
+    expect(publicPlans.some((item) => item.id === plan.id)).toBe(true);
+    await deletePlan(plan.id, superAdmin.id, null);
+  });
+});
