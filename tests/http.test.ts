@@ -177,7 +177,7 @@ run("HTTP application", () => {
         { name: "http-a.txt", body: Buffer.from("a") },
         { name: "http-b.txt", body: Buffer.from("b") },
       ],
-      { collectionName: "HTTP collection", expirationHours: 24, downloadLimit: 5 },
+      { collectionName: "HTTP collection", expirationHours: 2, downloadLimit: 5 },
     );
     const token = complete.shareLinks[0].token;
     const managePage = await fetch(`${BASE}/manage/${init.managementToken}`);

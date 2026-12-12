@@ -39,6 +39,8 @@ AWS_ACCESS_KEY_ID=
 AWS_SECRET_ACCESS_KEY=
 AWS_REGION=
 S3_BUCKET=
+# Optional: extra browser origins for direct-to-bucket uploads.
+S3_CORS_ORIGINS=
 
 # Cron / non-admin HMAC secret
 CRON_SECRET=
@@ -63,8 +65,15 @@ All storage operations go through `lib/storage.ts`, which uses `@aws-sdk/client-
 
 - Browser uploads use short-lived presigned POST policies. Permanent storage credentials never reach the browser.
 - PostgreSQL stores object keys and metadata only; file bytes live in the bucket.
-- `npm run storage:setup` creates the bucket when the provider permits it and configures CORS for the app URL.
+- `npm run storage:setup` creates the bucket when the provider permits it and configures CORS for the app URL and any `S3_CORS_ORIGINS` entries.
+- `npm run storage:cors` re-applies CORS and prints the resulting rules. Browser uploads only need `POST`; download bytes are streamed through the app.
 - No Supabase Storage, Filebase, Cloudinary, Firebase Storage or application filesystem is used for permanent file storage.
+
+### Plan and entitlement model
+
+Plans are database records managed at `/admin/plans`. Each plan stores per-file, per-upload, collection-size, file-count, expiration and download limits, allowed expiration options, a default expiration, a hard maximum expiration, optional allowed file extensions and feature flags. `lib/services/plans.ts` is the central entitlement service used by upload initialization and by adding files to an existing collection; the server does not trust client-side limits.
+
+The seeded Free plan accepts up to 5 files and 50 MB per upload, 50 MB per file and 50 MB per collection. It offers 15 minutes, 30 minutes, 1 hour and 2 hours, defaults to 1 hour and enforces a 2-hour maximum. These values are editable by a super-admin.
 
 ## Local setup
 
@@ -193,7 +202,7 @@ The endpoint also accepts `x-cleanup-secret: $CRON_SECRET`. Schedule it with Ver
 
 ## Database schema
 
-The migration in `migrations/001_init.sql` creates:
+`migrations/001_init.sql` creates the core schema and `migrations/002_free_plan_limits.sql` adds plan-level default/maximum expiration, allowed file types and the economical Free defaults.
 
 - `upload_sessions` — upload session, mode, plan, password hash, expiry, download limit, limits, totals, upload-secret hash, management-link expiry and timestamps.
 - `files` — file metadata, object key, MIME type, size, checksum, status, expiry and download count.
@@ -237,19 +246,24 @@ npm test
 npm run build
 ```
 
-The suites were executed in this environment against an isolated Neon PostgreSQL database and a separate S3-compatible test bucket. The service suite covers single and multiple uploads, collections, aborted uploads, failed-completion retry, invalid/oversized files, unique and invalid tokens, password-protected downloads, expiry before cleanup, download-limit concurrency, guest deletion, adding files while preserving links/settings, empty-collection recovery, expired management tokens, public-link expiry with a still-usable management link, admin login failures, administrator creation/suspension/removal, last-super-admin protection, global file/upload/collection administration, failed storage deletion and retry, cleanup, dashboard metrics, audit records and plan management. The HTTP suite covers the public pages, cleanup authorization and idempotency, upload init/complete, share pages, downloads, password checks, management link separation, immutable settings attempts, collection add/delete, admin login, global listing, admin deletion, logout and unauthenticated access.
+The suites were executed in this environment against a local PostgreSQL 17 test database and a local S3-compatible test server (moto) using a separate `dropbin-test` bucket. The service suite covers single and multiple uploads, collections, aborted uploads, failed-completion retry, invalid/oversized files, unique and invalid tokens, password-protected downloads, expiry before cleanup, download-limit concurrency, guest deletion, adding files while preserving links/settings, empty-collection recovery, expired management tokens, public-link expiry with a still-usable management link, admin login failures, administrator creation/suspension/removal, last-super-admin protection, global file/upload/collection administration, failed storage deletion and retry, cleanup, dashboard metrics, audit records and plan management. The HTTP suite covers the public pages, cleanup authorization and idempotency, upload init/complete, share pages, downloads, password checks, management link separation, immutable settings attempts, collection add/delete, admin login, global listing, admin deletion, logout and unauthenticated access.
 
 To run the HTTP suite locally:
 
 ```bash
-# terminal 1: start the app with the test database and bucket
-DATABASE_URL=... DATABASE_URL_POOLED=... S3_BUCKET=dropbin-test npm start -- -p 3100
+# terminal 1: build and start the app with the test database and bucket
+npm run build
+DATABASE_URL=postgres://dropbin:dropbin@localhost:5432/dropbin_test \
+DATABASE_URL_POOLED=postgres://dropbin:dropbin@localhost:5432/dropbin_test \
+S3_BUCKET=dropbin-test PORT=3100 NEXT_PUBLIC_APP_URL=http://localhost:3100 npm start
 
 # terminal 2
-DROPBIN_TEST_BASE_URL=http://localhost:3100 npm test
+DROPBIN_TEST_BASE_URL=http://localhost:3100 \
+TEST_DATABASE_URL=postgres://dropbin:dropbin@localhost:5432/dropbin_test \
+TEST_S3_BUCKET=dropbin-test npx vitest run tests/http.test.ts
 ```
 
-Create the test database and bucket first, then apply migrations and seed it with the same commands used for development.
+Create the test database and bucket first, apply migrations with `DATABASE_URL=... npm run db:migrate`, and ensure the test server uses the same `CRON_SECRET`, admin bootstrap credentials and S3 endpoint as the test process. `tests/setup-env.ts` defaults the service suite to `localhost:5432/dropbin_test` and `dropbin-test` when the `TEST_*` variables are not set.
 
 ## Deployment
 
@@ -268,7 +282,9 @@ Create the test database and bucket first, then apply migrations and seed it wit
 
 ### Storage CORS
 
-Browser uploads use presigned POST directly to the bucket. Allow the app origin for `GET`, `PUT`, `POST` and `HEAD`, allow the required headers, and expose `ETag`. `npm run storage:setup` attempts to configure this automatically when the provider supports the S3 CORS API.
+Browser uploads use presigned POST directly to the bucket, so the bucket must allow the exact app origin for `POST` with the headers the browser sends. Downloads are streamed by the application, so `GET`/`HEAD` are not required for normal use. `npm run storage:setup` or `npm run storage:cors` applies this automatically when the provider supports the S3 CORS API; `npm run storage:check` prints the current rules.
+
+A missing CORS rule produces the browser error “Response to preflight request doesn't pass access control check”. Set `NEXT_PUBLIC_APP_URL` to the deployed origin and run `npm run storage:cors` after changing the domain. Use `S3_CORS_ORIGINS` for additional origins such as a custom domain or preview host.
 
 ### Security notes
 

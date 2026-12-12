@@ -1,6 +1,7 @@
 import { config } from "dotenv";
 import {
   DeleteObjectCommand,
+  GetBucketCorsCommand,
   GetObjectCommand,
   HeadBucketCommand,
   HeadObjectCommand,
@@ -30,6 +31,15 @@ async function main() {
   const Bucket = env("S3_BUCKET");
   await client.send(new HeadBucketCommand({ Bucket }));
   console.log("Storage: bucket reachable");
+  try {
+    const cors = await client.send(new GetBucketCorsCommand({ Bucket }));
+    const rules = cors.CORSRules ?? [];
+    console.log(
+      `Storage: CORS rules: ${rules.length ? rules.map((rule) => `${rule.AllowedOrigins?.join("|")} -> ${rule.AllowedMethods?.join(",")}`).join("; ") : "none"}`,
+    );
+  } catch {
+    console.log("Storage: CORS rules: none");
+  }
 
   if (!process.argv.includes("--write")) {
     console.log("Storage: read-only check complete (pass --write to verify put/get/delete)");

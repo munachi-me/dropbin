@@ -77,6 +77,10 @@ export function PlanCard({ plan, featured = false }: { plan: PlanRecord; feature
           <dd className="font-medium">{expirationRange(plan.allowedExpirationHours)}</dd>
         </div>
         <div className="flex items-center justify-between gap-3 py-2">
+          <dt className="text-muted-foreground">Maximum expiry</dt>
+          <dd className="font-medium">{hoursLabel(plan.maxExpirationHours)}</dd>
+        </div>
+        <div className="flex items-center justify-between gap-3 py-2">
           <dt className="text-muted-foreground">Download limit</dt>
           <dd className="font-medium">{downloadRange(plan.downloadLimits)}</dd>
         </div>

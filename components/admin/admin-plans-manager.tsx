@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { AlertCircle, CheckCircle2, CreditCard, Pencil, Plus, RefreshCw, ShieldAlert, Trash2, X } from "lucide-react";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
-import { formatBytes } from "@/lib/utils";
+import { formatBytes, hoursLabel } from "@/lib/utils";
 import type { PlanRecord } from "@/lib/types";
 import type { GuestPlanStatus } from "@/lib/services/plans";
 
@@ -184,6 +184,18 @@ export function AdminPlansManager({
                 <dt className="text-muted-foreground">Uploads used</dt>
                 <dd className="mt-0.5 font-medium">{usage[plan.id] ?? 0}</dd>
               </div>
+              <div className="rounded-[3px] bg-muted/40 p-2">
+                <dt className="text-muted-foreground">Expiration</dt>
+                <dd className="mt-0.5 font-medium">
+                  {plan.allowedExpirationHours.map((hours) => hoursLabel(hours)).join(", ")}
+                </dd>
+              </div>
+              <div className="rounded-[3px] bg-muted/40 p-2">
+                <dt className="text-muted-foreground">Default / max</dt>
+                <dd className="mt-0.5 font-medium">
+                  {hoursLabel(plan.defaultExpirationHours)} / {hoursLabel(plan.maxExpirationHours)}
+                </dd>
+              </div>
             </dl>
             <div className="mt-3 flex flex-wrap gap-1.5">
               {Object.entries(plan.features).filter(([, enabled]) => enabled).map(([key]) => (
@@ -278,11 +290,14 @@ function PlanEditor({
     priceDollars: plan ? (plan.priceCents / 100).toFixed(2) : "0.00",
     currency: plan?.currency ?? "USD",
     billingInterval: plan?.billingInterval ?? "month",
-    maxFileSizeMB: plan ? mb(plan.maxFileSizeBytes) : "100",
-    maxUploadMB: plan ? mb(plan.maxUploadSizeBytes) : "500",
-    maxFiles: String(plan?.maxFilesPerUpload ?? 20),
-    maxCollectionMB: plan ? mb(plan.maxCollectionSizeBytes) : "500",
+    maxFileSizeMB: plan ? mb(plan.maxFileSizeBytes) : "50",
+    maxUploadMB: plan ? mb(plan.maxUploadSizeBytes) : "50",
+    maxFiles: String(plan?.maxFilesPerUpload ?? 5),
+    maxCollectionMB: plan ? mb(plan.maxCollectionSizeBytes) : "50",
     expirations: (plan?.allowedExpirationHours ?? [1, 24, 168]).join(", "),
+    defaultExpiration: String(plan?.defaultExpirationHours ?? 1),
+    maxExpiration: String(plan?.maxExpirationHours ?? 168),
+    allowedFileTypes: (plan?.allowedFileTypes ?? []).join(", "),
     downloadLimits: (plan?.downloadLimits ?? [5, 25, 0]).join(", "),
     displayOrder: String(plan?.displayOrder ?? 0),
     isActive: plan?.isActive ?? true,
@@ -314,10 +329,29 @@ function PlanEditor({
     event.preventDefault();
     setPending(true);
     setError(null);
-    const expirations = form.expirations.split(",").map((value) => Number(value.trim())).filter((value) => Number.isInteger(value) && value > 0);
+    const expirations = form.expirations
+      .split(",")
+      .map((value) => Number(value.trim()))
+      .filter((value) => Number.isFinite(value) && value > 0);
     const limits = form.downloadLimits.split(",").map((value) => Number(value.trim())).filter((value) => Number.isInteger(value) && value >= 0);
+    const defaultExpiration = Number(form.defaultExpiration);
+    const maxExpiration = Number(form.maxExpiration);
+    const allowedFileTypes = form.allowedFileTypes
+      .split(",")
+      .map((value) => value.trim().toLowerCase().replace(/^\./, ""))
+      .filter(Boolean);
     if (expirations.length === 0) {
-      setError("Add at least one expiration duration in hours.");
+      setError("Add at least one expiration duration in hours. Fractions are allowed, for example 0.25 for 15 minutes.");
+      setPending(false);
+      return;
+    }
+    if (!expirations.includes(defaultExpiration)) {
+      setError("The default expiration must match one of the expiration options.");
+      setPending(false);
+      return;
+    }
+    if (maxExpiration < defaultExpiration || expirations.some((hours) => hours > maxExpiration)) {
+      setError("The maximum expiration must be at least the default and every allowed option.");
       setPending(false);
       return;
     }
@@ -338,6 +372,9 @@ function PlanEditor({
       maxFilesPerUpload: Number(form.maxFiles),
       maxCollectionSizeBytes: toBytes(form.maxCollectionMB),
       allowedExpirationHours: expirations,
+      defaultExpirationHours: defaultExpiration,
+      maxExpirationHours: maxExpiration,
+      allowedFileTypes,
       downloadLimits: limits,
       features: form.features,
       isActive: form.isActive,
@@ -424,7 +461,21 @@ function PlanEditor({
             </div>
             <div className="space-y-1.5">
               <label className="label" htmlFor="plan-expirations">Expiration options (hours)</label>
-              <input id="plan-expirations" className="input mono" value={form.expirations} onChange={(event) => set("expirations", event.target.value)} placeholder="1, 24, 168" />
+              <input id="plan-expirations" className="input mono" value={form.expirations} onChange={(event) => set("expirations", event.target.value)} placeholder="0.25, 0.5, 1, 2" />
+              <p className="hint">Fractions are allowed: 0.25 = 15 minutes, 0.5 = 30 minutes.</p>
+            </div>
+            <div className="space-y-1.5">
+              <label className="label" htmlFor="plan-default-expiration">Default expiration (hours)</label>
+              <input id="plan-default-expiration" type="number" min="0.01" step="0.25" className="input" value={form.defaultExpiration} onChange={(event) => set("defaultExpiration", event.target.value)} />
+            </div>
+            <div className="space-y-1.5">
+              <label className="label" htmlFor="plan-max-expiration">Hard maximum expiration (hours)</label>
+              <input id="plan-max-expiration" type="number" min="0.01" step="0.25" className="input" value={form.maxExpiration} onChange={(event) => set("maxExpiration", event.target.value)} />
+            </div>
+            <div className="space-y-1.5">
+              <label className="label" htmlFor="plan-file-types">Allowed file types (optional)</label>
+              <input id="plan-file-types" className="input mono" value={form.allowedFileTypes} onChange={(event) => set("allowedFileTypes", event.target.value)} placeholder="pdf, png, jpg, zip" />
+              <p className="hint">Comma-separated extensions. Leave empty to allow all non-blocked types.</p>
             </div>
             <div className="space-y-1.5">
               <label className="label" htmlFor="plan-limits">Download limits (0 = unlimited)</label>

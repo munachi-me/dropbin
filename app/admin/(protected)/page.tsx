@@ -48,7 +48,16 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
         <StatCard label="Active files" value={data.stats.activeFiles} hint="Available for download" href="/admin/files?status=active" />
         <StatCard label="Active collections" value={data.stats.activeCollections} hint="With active files" href="/admin/collections" />
         <StatCard label="Total downloads" value={data.stats.totalDownloads} hint="Successful events" />
-        <StatCard label="Storage used" value={formatBytes(data.stats.storageUsed)} hint="Active objects" />
+        <StatCard
+          label="Storage used"
+          value={formatBytes(data.stats.storageUsed)}
+          hint={
+            data.stats.storageAvailable
+              ? `${data.stats.storageObjects} objects in the bucket`
+              : "Metadata total · bucket unavailable"
+          }
+          tone={data.stats.storageAvailable ? "default" : "warning"}
+        />
         <StatCard label="Expired files" value={data.stats.expiredFiles} tone="warning" hint="Blocked immediately" href="/admin/files?status=expired" />
         <StatCard label="Deleted files" value={data.stats.deletedFiles} hint="Audit records retained" href="/admin/files?status=deleted" />
         <StatCard

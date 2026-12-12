@@ -91,8 +91,8 @@ function browserUrl(url: string): string {
 }
 
 function preferredExpiration(plan: PlanRecord): number {
-  if (plan.allowedExpirationHours.includes(24)) return 24;
-  return plan.allowedExpirationHours[0] ?? 24;
+  if (plan.allowedExpirationHours.includes(plan.defaultExpirationHours)) return plan.defaultExpirationHours;
+  return plan.allowedExpirationHours[0] ?? 1;
 }
 
 function preferredDownloadLimit(plan: PlanRecord): number | null {
@@ -208,6 +208,10 @@ export function DropClient({
       const extension = extensionOf(file.name);
       if (extension && blockedExtensions.includes(extension)) {
         rejected.push(`${file.name}: .${extension} files are not allowed.`);
+        continue;
+      }
+      if (activePlan.allowedFileTypes.length > 0 && (!extension || !activePlan.allowedFileTypes.includes(extension))) {
+        rejected.push(`${file.name}: this plan accepts ${activePlan.allowedFileTypes.map((type) => `.${type}`).join(", ")}.`);
         continue;
       }
       if (bytes + file.size > maxTotal) {

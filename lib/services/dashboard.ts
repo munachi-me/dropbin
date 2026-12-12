@@ -1,4 +1,5 @@
 import { query } from "@/lib/db";
+import { getObjectStorageUsage } from "@/lib/services/storage-usage";
 
 export interface DashboardData {
   stats: {
@@ -9,6 +10,9 @@ export interface DashboardData {
     activeCollections: number;
     totalDownloads: number;
     storageUsed: number;
+    storageObjects: number;
+    storageAvailable: boolean;
+    storageCheckedAt: string;
     pendingDeletions: number;
     failedDeletions: number;
     activePlans: number;
@@ -60,6 +64,7 @@ export async function getDashboardData(): Promise<DashboardData> {
        (SELECT count(*) FROM admins WHERE status = 'active') AS administrators`,
   );
   const row = stats.rows[0];
+  const storage = await getObjectStorageUsage();
 
   const trend = await query<{ day: string; uploads: string; files: string; downloads: string }>(
     `SELECT to_char(d.day, 'YYYY-MM-DD') AS day,
@@ -121,7 +126,10 @@ export async function getDashboardData(): Promise<DashboardData> {
       expiredFiles: Number(row.expired_files),
       activeCollections: Number(row.active_collections),
       totalDownloads: Number(row.total_downloads),
-      storageUsed: Number(row.storage_used),
+      storageUsed: storage.available ? storage.bytes : Number(row.storage_used),
+      storageObjects: storage.available ? storage.objects : 0,
+      storageAvailable: storage.available,
+      storageCheckedAt: storage.checkedAt,
       pendingDeletions: Number(row.pending_deletions),
       failedDeletions: Number(row.failed_deletions),
       activePlans: Number(row.active_plans),

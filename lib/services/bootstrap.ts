@@ -17,12 +17,15 @@ export const FREE_PLAN = {
   name: "Free",
   description: "Share files without an account. Expiring links, password protection and collections.",
   priceCents: 0,
-  maxFileSizeBytes: 100 * 1024 * 1024,
-  maxUploadSizeBytes: 500 * 1024 * 1024,
-  maxFilesPerUpload: 20,
-  maxCollectionSizeBytes: 500 * 1024 * 1024,
-  allowedExpirationHours: [1, 6, 24, 72, 168, 720],
-  downloadLimits: [1, 5, 10, 25],
+  maxFileSizeBytes: 50 * 1024 * 1024,
+  maxUploadSizeBytes: 50 * 1024 * 1024,
+  maxFilesPerUpload: 5,
+  maxCollectionSizeBytes: 50 * 1024 * 1024,
+  allowedExpirationHours: [0.25, 0.5, 1, 2],
+  defaultExpirationHours: 1,
+  maxExpirationHours: 2,
+  allowedFileTypes: [] as string[],
+  downloadLimits: [1, 5, 10],
   features: {
     passwordProtection: true,
     collections: true,
@@ -46,6 +49,9 @@ const PRO_PLAN = {
   maxFilesPerUpload: 100,
   maxCollectionSizeBytes: 10 * 1024 * 1024 * 1024,
   allowedExpirationHours: [1, 6, 24, 72, 168, 720, 2160],
+  defaultExpirationHours: 24,
+  maxExpirationHours: 2160,
+  allowedFileTypes: [] as string[],
   downloadLimits: [5, 25, 100, 0],
   features: {
     passwordProtection: true,
@@ -70,6 +76,9 @@ const BUSINESS_PLAN = {
   maxFilesPerUpload: 500,
   maxCollectionSizeBytes: 50 * 1024 * 1024 * 1024,
   allowedExpirationHours: [1, 6, 24, 72, 168, 720, 2160, 8760],
+  defaultExpirationHours: 24,
+  maxExpirationHours: 8760,
+  allowedFileTypes: [] as string[],
   downloadLimits: [10, 50, 250, 1000, 0],
   features: {
     passwordProtection: true,
@@ -123,6 +132,8 @@ async function syncEntitlements(
     maxUploadSizeBytes: number;
     maxFilesPerUpload: number;
     maxCollectionSizeBytes: number;
+    defaultExpirationHours: number;
+    maxExpirationHours: number;
   },
 ): Promise<void> {
   const featureEntries = Object.entries(plan.features).map(([key, enabled]) => ({
@@ -135,6 +146,8 @@ async function syncEntitlements(
     { key: "max_upload_size_bytes", enabled: true, limit: plan.maxUploadSizeBytes },
     { key: "max_files_per_upload", enabled: true, limit: plan.maxFilesPerUpload },
     { key: "max_collection_size_bytes", enabled: true, limit: plan.maxCollectionSizeBytes },
+    { key: "default_expiration_hours", enabled: true, limit: plan.defaultExpirationHours },
+    { key: "max_expiration_hours", enabled: true, limit: plan.maxExpirationHours },
   ];
   for (const entry of [...featureEntries, ...limitEntries]) {
     await client.query(
@@ -152,8 +165,9 @@ async function insertPlan(client: PoolClient, plan: typeof FREE_PLAN): Promise<v
     `INSERT INTO plans (
        slug, name, description, price_cents, currency, billing_interval,
        max_file_size_bytes, max_upload_size_bytes, max_files_per_upload, max_collection_size_bytes,
-       allowed_expiration_hours, download_limits, features, is_active, is_coming_soon, is_default, display_order
-     ) VALUES ($1,$2,$3,$4,'USD','month',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+       allowed_expiration_hours, default_expiration_hours, max_expiration_hours, allowed_file_types,
+       download_limits, features, is_active, is_coming_soon, is_default, display_order
+     ) VALUES ($1,$2,$3,$4,'USD','month',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
      ON CONFLICT (slug) DO NOTHING
      RETURNING id`,
     [
@@ -166,6 +180,9 @@ async function insertPlan(client: PoolClient, plan: typeof FREE_PLAN): Promise<v
       plan.maxFilesPerUpload,
       plan.maxCollectionSizeBytes,
       plan.allowedExpirationHours,
+      plan.defaultExpirationHours,
+      plan.maxExpirationHours,
+      plan.allowedFileTypes,
       plan.downloadLimits,
       JSON.stringify(plan.features),
       plan.isActive,
@@ -249,7 +266,8 @@ async function runBootstrap(): Promise<void> {
 
 const GUEST_PLAN_COLUMNS = `id, slug, name, description, price_cents, currency, billing_interval,
   max_file_size_bytes, max_upload_size_bytes, max_files_per_upload, max_collection_size_bytes,
-  allowed_expiration_hours, download_limits, features, is_active, is_coming_soon, is_default, display_order`;
+  allowed_expiration_hours, default_expiration_hours, max_expiration_hours, allowed_file_types,
+  download_limits, features, is_active, is_coming_soon, is_default, display_order`;
 
 export async function restoreGuestPlan(adminId: string | null, ipHash: string | null) {
   const restored = await withTransaction(async (client) => {

@@ -4,6 +4,7 @@ import {
   GetObjectCommand,
   HeadBucketCommand,
   HeadObjectCommand,
+  ListObjectsV2Command,
   PutBucketCorsCommand,
   S3Client,
   S3ServiceException,
@@ -38,6 +39,7 @@ export interface StorageAdapter {
   deleteObject(key: string): Promise<void>;
   ensureBucket(): Promise<void>;
   configureBucketCors(origins: string[]): Promise<void>;
+  usage(): Promise<{ objects: number; bytes: number }>;
   health(): Promise<boolean>;
 }
 
@@ -169,14 +171,16 @@ function s3Adapter(): StorageAdapter {
     },
 
     async configureBucketCors(origins) {
+      const normalized = [...new Set(origins.map((origin) => origin.trim().replace(/\/+$/, "")).filter(Boolean))];
+      if (normalized.length === 0) throw new Error("At least one CORS origin is required.");
       await client.send(
         new PutBucketCorsCommand({
           Bucket: bucket(),
           CORSConfiguration: {
             CORSRules: [
               {
-                AllowedOrigins: origins,
-                AllowedMethods: ["GET", "PUT", "POST", "HEAD"],
+                AllowedOrigins: normalized,
+                AllowedMethods: ["POST"],
                 AllowedHeaders: ["*"],
                 ExposeHeaders: ["ETag"],
                 MaxAgeSeconds: 3600,
@@ -185,6 +189,23 @@ function s3Adapter(): StorageAdapter {
           },
         }),
       );
+    },
+
+    async usage() {
+      let objects = 0;
+      let bytes = 0;
+      let token: string | undefined;
+      do {
+        const page = await client.send(
+          new ListObjectsV2Command({ Bucket: bucket(), ContinuationToken: token }),
+        );
+        for (const object of page.Contents ?? []) {
+          objects += 1;
+          bytes += Number(object.Size ?? 0);
+        }
+        token = page.IsTruncated ? page.NextContinuationToken : undefined;
+      } while (token);
+      return { objects, bytes };
     },
 
     async health() {

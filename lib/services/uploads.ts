@@ -125,7 +125,7 @@ export async function initUpload(
   input: {
     planSlug?: string;
     files: FileMetadataInput[];
-    settings: { mode: "individual" | "collection"; collectionName?: string; expirationHours: number; downloadLimit: number | null; password?: string };
+    settings: { mode: "individual" | "collection"; collectionName?: string; expirationHours?: number; downloadLimit: number | null; password?: string };
   },
   context: { ipHash: string | null; userAgent: string | null },
 ): Promise<UploadInitResult> {
@@ -138,10 +138,11 @@ export async function initUpload(
   if (input.settings.mode === "individual" && input.files.length > 1) {
     throw Errors.badRequest("Individual sharing supports one file. Choose collection sharing for multiple files.");
   }
-  await validateUploadRequest(plan, input.files, input.settings);
+  const expirationHours = input.settings.expirationHours ?? plan.defaultExpirationHours;
+  await validateUploadRequest(plan, input.files, { ...input.settings, expirationHours });
   const platformSettings = await getSettings();
   const now = Date.now();
-  const expiresAt = new Date(now + input.settings.expirationHours * 60 * 60 * 1000);
+  const expiresAt = new Date(now + expirationHours * 60 * 60 * 1000);
   const managementExpiresAt = new Date(now + platformSettings.managementLinkTtlHours * 60 * 60 * 1000);
   const uploadSecret = randomToken(32);
   const managementToken = randomToken(32);
@@ -189,6 +190,7 @@ export async function initUpload(
     }
 
     const files: Array<{ id: string; row: FileRow; upload: UploadItem["upload"] }> = [];
+    let allocatedBytes = 0;
     for (const metadata of input.files) {
       const fileId = newId();
       const objectKey = buildObjectKey(sessionId, fileId, metadata.name);
@@ -211,8 +213,11 @@ export async function initUpload(
           expiresAt,
         ],
       );
-      const upload = await getStorage().createUploadPost(objectKey, metadata.type, plan.maxFileSizeBytes);
+      const remaining = Math.max(1, maxTotalSizeBytes - allocatedBytes);
+      const policyMax = Math.min(plan.maxFileSizeBytes, remaining);
+      const upload = await getStorage().createUploadPost(objectKey, metadata.type, policyMax);
       files.push({ id: fileId, row: fileResult.rows[0], upload });
+      allocatedBytes += metadata.size;
     }
 
     await createShareLinks(
@@ -362,7 +367,11 @@ export async function completeUpload(input: {
     throw new ApiError(
       413,
       "UPLOAD_TOO_LARGE",
-      "The uploaded files exceed the total size limit for this upload.",
+      `The uploaded files total ${(totalBytes / (1024 * 1024)).toFixed(
+        1,
+      )} MB, above this upload's ${(Number(session.max_total_size_bytes) / (1024 * 1024)).toFixed(
+        0,
+      )} MB aggregate limit. Remove files and start a new upload.`,
     );
   }
 

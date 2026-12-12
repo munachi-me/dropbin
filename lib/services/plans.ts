@@ -1,7 +1,7 @@
 import { query } from "@/lib/db";
 import { ApiError, Errors } from "@/lib/errors";
 import { getSettings, blockedExtensionSet } from "@/lib/services/settings";
-import { extensionOf, formatBytes } from "@/lib/utils";
+import { extensionOf, formatBytes, hoursLabel } from "@/lib/utils";
 import type { PlanRecord } from "@/lib/types";
 import type { FileMetadataInput } from "@/lib/validation";
 
@@ -17,7 +17,10 @@ interface PlanRow {
   max_upload_size_bytes: string | number;
   max_files_per_upload: number;
   max_collection_size_bytes: string | number;
-  allowed_expiration_hours: number[];
+  allowed_expiration_hours: Array<string | number>;
+  default_expiration_hours: string | number;
+  max_expiration_hours: string | number;
+  allowed_file_types: string[] | null;
   download_limits: number[];
   features: Record<string, boolean>;
   is_active: boolean;
@@ -39,7 +42,10 @@ export function mapPlan(row: PlanRow): PlanRecord {
     maxUploadSizeBytes: Number(row.max_upload_size_bytes),
     maxFilesPerUpload: row.max_files_per_upload,
     maxCollectionSizeBytes: Number(row.max_collection_size_bytes),
-    allowedExpirationHours: row.allowed_expiration_hours,
+    allowedExpirationHours: (row.allowed_expiration_hours ?? []).map(Number),
+    defaultExpirationHours: Number(row.default_expiration_hours),
+    maxExpirationHours: Number(row.max_expiration_hours),
+    allowedFileTypes: row.allowed_file_types ?? [],
     downloadLimits: row.download_limits,
     features: row.features ?? {},
     isActive: row.is_active,
@@ -51,7 +57,8 @@ export function mapPlan(row: PlanRow): PlanRecord {
 
 const PLAN_COLUMNS = `id, slug, name, description, price_cents, currency, billing_interval,
   max_file_size_bytes, max_upload_size_bytes, max_files_per_upload, max_collection_size_bytes,
-  allowed_expiration_hours, download_limits, features, is_active, is_coming_soon, is_default, display_order`;
+  allowed_expiration_hours, default_expiration_hours, max_expiration_hours, allowed_file_types,
+  download_limits, features, is_active, is_coming_soon, is_default, display_order`;
 
 export async function listPublicPlans(): Promise<PlanRecord[]> {
   const result = await query<PlanRow>(
@@ -139,10 +146,32 @@ export async function getEntitlements(planId: string) {
   return result.rows;
 }
 
-function limitLabel(plan: PlanRecord): string {
-  return `${plan.name} allows up to ${formatBytes(plan.maxFileSizeBytes)} per file, ${formatBytes(
-    plan.maxUploadSizeBytes,
-  )} per upload, and ${plan.maxFilesPerUpload} files.`;
+function assertAllowedFileType(name: string, allowedFileTypes: string[] | undefined): void {
+  if (!allowedFileTypes || allowedFileTypes.length === 0) return;
+  const extension = extensionOf(name);
+  if (!extension || !allowedFileTypes.includes(extension)) {
+    throw new ApiError(
+      400,
+      "FILE_TYPE_NOT_ALLOWED",
+      `"${name}" is not an allowed file type on this plan.`,
+    );
+  }
+}
+
+function assertExpiration(plan: PlanRecord, expirationHours: number): void {
+  if (!Number.isFinite(expirationHours) || expirationHours <= 0) {
+    throw new ApiError(400, "PLAN_EXPIRATION", "Choose a valid expiration time.");
+  }
+  if (expirationHours > plan.maxExpirationHours) {
+    throw new ApiError(
+      400,
+      "PLAN_EXPIRATION_MAX",
+      `${plan.name} allows a maximum expiration of ${hoursLabel(plan.maxExpirationHours)}.`,
+    );
+  }
+  if (!plan.allowedExpirationHours.includes(expirationHours)) {
+    throw new ApiError(400, "PLAN_EXPIRATION", "Choose one of the expiration options available on this plan.");
+  }
 }
 
 export async function validateUploadRequest(
@@ -172,9 +201,7 @@ export async function validateUploadRequest(
   if (settings.password && plan.features.passwordProtection === false) {
     throw new ApiError(403, "PLAN_FEATURE", "Password protection is not available on this plan.");
   }
-  if (!plan.allowedExpirationHours.includes(settings.expirationHours)) {
-    throw new ApiError(400, "PLAN_EXPIRATION", "Choose one of the expiration options available on this plan.");
-  }
+  assertExpiration(plan, settings.expirationHours);
   const unlimitedAllowed = plan.downloadLimits.includes(0);
   if (settings.downloadLimit === null && !unlimitedAllowed) {
     throw new ApiError(400, "PLAN_DOWNLOAD_LIMIT", "Unlimited downloads are not available on this plan.");
@@ -196,6 +223,7 @@ export async function validateUploadRequest(
     if (extension && blocked.has(extension)) {
       throw new ApiError(400, "BLOCKED_FILE_TYPE", `Files with the .${extension} extension are not allowed.`);
     }
+    assertAllowedFileType(file.name, plan.allowedFileTypes);
     totalBytes += file.size;
   }
   const uploadLimit = Math.min(
@@ -206,7 +234,9 @@ export async function validateUploadRequest(
     throw new ApiError(
       413,
       "UPLOAD_TOO_LARGE",
-      `This upload is ${formatBytes(totalBytes)}. ${limitLabel(plan)}`,
+      `The selected files total ${formatBytes(totalBytes)}, which exceeds the ${formatBytes(
+        uploadLimit,
+      )} maximum aggregate upload size on ${plan.name}. Remove files or choose a smaller set.`,
     );
   }
   return { totalBytes };
@@ -219,6 +249,7 @@ export async function validateAddition(
     max_total_size_bytes: string | number;
     file_count: number;
     total_bytes: string | number;
+    allowed_file_types?: string[] | null;
   },
   files: FileMetadataInput[],
 ): Promise<{ totalBytes: number }> {
@@ -250,13 +281,16 @@ export async function validateAddition(
     if (extension && blocked.has(extension)) {
       throw new ApiError(400, "BLOCKED_FILE_TYPE", `Files with the .${extension} extension are not allowed.`);
     }
+    assertAllowedFileType(file.name, session.allowed_file_types ?? []);
     addedBytes += file.size;
   }
   if (currentBytes + addedBytes > maxTotal) {
     throw new ApiError(
       413,
       "UPLOAD_TOO_LARGE",
-      `Adding these files would exceed this upload's ${formatBytes(maxTotal)} total size limit.`,
+      `Adding these files would bring the collection to ${formatBytes(
+        currentBytes + addedBytes,
+      )}, above the original ${formatBytes(maxTotal)} aggregate limit. Remove files before adding more.`,
     );
   }
   return { totalBytes: addedBytes };

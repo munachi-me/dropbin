@@ -48,7 +48,14 @@ export function timeAgo(value: string | Date | null | undefined): string {
 }
 
 export function hoursLabel(hours: number): string {
-  if (hours < 24) return `${hours} ${hours === 1 ? "hour" : "hours"}`;
+  if (hours < 1) {
+    const minutes = Math.round(hours * 60);
+    return `${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
+  }
+  if (hours < 24) {
+    const value = Number.isInteger(hours) ? String(hours) : hours.toFixed(2).replace(/0+$/, "").replace(/\.$/, "");
+    return `${value} ${hours === 1 ? "hour" : "hours"}`;
+  }
   const days = hours / 24;
   if (Number.isInteger(days)) return `${days} ${days === 1 ? "day" : "days"}`;
   return `${hours} hours`;

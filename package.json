@@ -15,6 +15,7 @@
     "db:seed": "tsx scripts/seed.ts",
     "db:setup": "npm run db:migrate && npm run db:seed",
     "storage:setup": "tsx scripts/storage-setup.ts",
+    "storage:cors": "tsx scripts/storage-cors.ts",
     "cleanup": "tsx scripts/cleanup.ts",
     "db:diagnose": "tsx scripts/diagnose-plans.ts",
     "db:repair-guest": "tsx scripts/repair-guest-plan.ts",

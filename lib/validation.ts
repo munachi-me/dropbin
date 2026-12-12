@@ -24,7 +24,7 @@ export type FileMetadataInput = z.infer<typeof fileMetadataSchema>;
 export const uploadSettingsSchema = z.object({
   mode: z.enum(["individual", "collection"]),
   collectionName: z.string().trim().max(120).optional(),
-  expirationHours: z.coerce.number().int().positive(),
+  expirationHours: z.coerce.number().positive().optional(),
   downloadLimit: z.union([z.coerce.number().int().positive(), z.null()]).default(null),
   password: z.string().min(6, "Password must be at least 6 characters").max(128).optional(),
 });
@@ -113,7 +113,10 @@ export const planSchema = z.object({
   maxUploadSizeBytes: z.coerce.number().int().positive(),
   maxFilesPerUpload: z.coerce.number().int().positive().max(1000),
   maxCollectionSizeBytes: z.coerce.number().int().positive(),
-  allowedExpirationHours: z.array(z.coerce.number().int().positive()).min(1),
+  allowedExpirationHours: z.array(z.coerce.number().positive()).min(1),
+  defaultExpirationHours: z.coerce.number().positive().optional(),
+  maxExpirationHours: z.coerce.number().positive().optional(),
+  allowedFileTypes: z.array(z.string().trim().min(1).max(20)).max(100).optional(),
   downloadLimits: z.array(z.coerce.number().int().min(0)).min(1),
   features: z.record(z.string(), z.boolean()).default({}),
   isActive: z.boolean().default(true),

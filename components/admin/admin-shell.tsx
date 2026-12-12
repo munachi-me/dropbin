@@ -75,9 +75,7 @@ export function AdminShell({ admin, children }: { admin: AdminUser; children: Re
         )}
       >
         <div className="flex h-16 items-center justify-between border-b border-sidebar-border px-4">
-          <Link href="/admin" onClick={() => setOpen(false)}>
-            <Logo inverted />
-          </Link>
+          <Logo href="/admin" inverted className="min-w-0" />
           <button
             type="button"
             onClick={() => setOpen(false)}

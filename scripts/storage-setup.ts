@@ -6,13 +6,13 @@ config({ path: ".env" });
 
 async function main() {
   const { getStorage } = await import("@/lib/storage");
-  const { appUrl } = await import("@/lib/env");
+  const { applyStorageCors } = await import("@/lib/storage-cors");
   const storage = getStorage();
   await storage.ensureBucket();
   console.log("storage bucket exists");
   try {
-    await storage.configureBucketCors([appUrl()]);
-    console.log(`CORS configured for ${appUrl()}`);
+    const origins = await applyStorageCors();
+    console.log(`CORS configured for ${origins.join(", ")}`);
   } catch (error) {
     console.warn(
       "Could not configure bucket CORS automatically. Configure it in the storage console:",

@@ -267,11 +267,11 @@ describe("guest upload and links", () => {
       initUpload(
         {
           files: [{ name: "ok.txt", size: 10, type: "text/plain" }],
-          settings: { mode: "individual", expirationHours: 2, downloadLimit: 5 },
+          settings: { mode: "individual", expirationHours: 3, downloadLimit: 5 },
         },
         context,
       ),
-    ).rejects.toMatchObject({ status: 400, code: "PLAN_EXPIRATION" });
+    ).rejects.toMatchObject({ status: 400, code: "PLAN_EXPIRATION_MAX" });
   });
 });
 
@@ -369,7 +369,7 @@ describe("guest management", () => {
     const { init } = await makeUpload([{ name: "base.txt", body: Buffer.from("base") }], {
       mode: "collection",
       collectionName: "Add test",
-      expirationHours: 24,
+      expirationHours: 2,
       downloadLimit: 5,
     });
     const before = await getManagedSession(init.managementToken);

@@ -19,6 +19,7 @@ interface ManagementRow {
   plan_id: string | null;
   plan_name: string | null;
   plan_slug: string | null;
+  allowed_file_types: string[] | null;
   password_hash: string | null;
   expires_at: Date;
   download_limit: number | null;
@@ -35,7 +36,7 @@ async function resolveManagementToken(token: string): Promise<ManagementRow> {
   const result = await query<ManagementRow>(
     `SELECT mt.id AS token_id, mt.expires_at AS token_expires_at, mt.revoked_at AS token_revoked_at,
        s.id AS session_id, s.status AS session_status, s.mode, s.plan_id, p.name AS plan_name, p.slug AS plan_slug,
-       s.password_hash, s.expires_at, s.download_limit, s.max_files, s.max_file_size_bytes,
+       p.allowed_file_types, s.password_hash, s.expires_at, s.download_limit, s.max_files, s.max_file_size_bytes,
        s.max_total_size_bytes, s.total_bytes, s.file_count, s.deleted_at, s.created_at
      FROM management_tokens mt
      JOIN upload_sessions s ON s.id = mt.upload_session_id
@@ -238,12 +239,14 @@ export async function initAddFiles(
       max_total_size_bytes: row.max_total_size_bytes,
       file_count: row.file_count,
       total_bytes: row.total_bytes,
+      allowed_file_types: row.allowed_file_types ?? [],
     },
     files,
   );
 
   const prepared = await withTransaction(async (client) => {
     const items: UploadItem[] = [];
+    let allocatedBytes = 0;
     for (const metadata of files) {
       const fileId = newId();
       const objectKey = buildObjectKey(row.session_id, fileId, metadata.name);
@@ -264,12 +267,17 @@ export async function initAddFiles(
           row.expires_at,
         ],
       );
+      const remaining = Math.max(
+        1,
+        Number(row.max_total_size_bytes) - Number(row.total_bytes) - allocatedBytes,
+      );
       const upload = await getStorage().createUploadPost(
         objectKey,
         metadata.type,
-        Number(row.max_file_size_bytes),
+        Math.min(Number(row.max_file_size_bytes), remaining),
       );
       items.push({ id: fileId, name: metadata.name, size: metadata.size, type: metadata.type, upload });
+      allocatedBytes += metadata.size;
     }
     return items;
   });
@@ -331,7 +339,14 @@ export async function completeAddFiles(
     throw new ApiError(400, "UPLOAD_FILE_LIMIT", "Adding these files would exceed this upload's file limit.");
   }
   if (Number(row.total_bytes) + addedBytes > Number(row.max_total_size_bytes)) {
-    throw new ApiError(413, "UPLOAD_TOO_LARGE", "Adding these files would exceed this upload's total size limit.");
+    throw new ApiError(
+      413,
+      "UPLOAD_TOO_LARGE",
+      `These files total ${(addedBytes / (1024 * 1024)).toFixed(1)} MB. The collection has ${(
+        (Number(row.max_total_size_bytes) - Number(row.total_bytes)) /
+        (1024 * 1024)
+      ).toFixed(1)} MB remaining under its original aggregate limit.`,
+    );
   }
 
   await withTransaction(async (client) => {

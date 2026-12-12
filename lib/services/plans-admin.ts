@@ -8,10 +8,24 @@ import type { z } from "zod";
 import type { planSchema } from "@/lib/validation";
 
 type PlanInput = z.infer<typeof planSchema>;
+type NormalizedPlan = PlanInput & {
+  defaultExpirationHours: number;
+  maxExpirationHours: number;
+  allowedFileTypes: string[];
+};
 
-function normalize(input: PlanInput): PlanInput {
+function normalize(input: PlanInput): NormalizedPlan {
   const allowedExpirationHours = [...new Set(input.allowedExpirationHours)].sort((a, b) => a - b);
   const downloadLimits = [...new Set(input.downloadLimits)].sort((a, b) => a - b);
+  const defaultExpirationHours = input.defaultExpirationHours ?? (allowedExpirationHours.includes(1) ? 1 : allowedExpirationHours[0]);
+  const maxExpirationHours = input.maxExpirationHours ?? Math.max(...allowedExpirationHours);
+  const allowedFileTypes = [
+    ...new Set(
+      (input.allowedFileTypes ?? [])
+        .map((value) => value.trim().toLowerCase().replace(/^\./, ""))
+        .filter((value) => /^[a-z0-9]+$/.test(value)),
+    ),
+  ];
   if (input.maxFileSizeBytes > input.maxUploadSizeBytes) {
     throw Errors.badRequest("The per-file limit cannot exceed the per-upload limit.");
   }
@@ -21,12 +35,18 @@ function normalize(input: PlanInput): PlanInput {
   if (input.maxCollectionSizeBytes < input.maxFileSizeBytes) {
     throw Errors.badRequest("The collection size limit cannot be smaller than the per-file limit.");
   }
+  if (!allowedExpirationHours.includes(defaultExpirationHours)) {
+    throw Errors.badRequest("The default expiration must be one of the allowed expiration options.");
+  }
+  if (maxExpirationHours < defaultExpirationHours || allowedExpirationHours.some((hours) => hours > maxExpirationHours)) {
+    throw Errors.badRequest("The maximum expiration must be at least the default and every allowed expiration.");
+  }
   if (input.isDefault && (input.priceCents !== 0 || !input.isActive || input.isComingSoon)) {
     throw Errors.badRequest(
       "The default guest plan must be active, free, and not marked coming soon.",
     );
   }
-  return { ...input, allowedExpirationHours, downloadLimits };
+  return { ...input, allowedExpirationHours, downloadLimits, defaultExpirationHours, maxExpirationHours, allowedFileTypes };
 }
 
 async function syncEntitlements(client: PoolClient, planId: string, plan: PlanRecord): Promise<void> {
@@ -36,6 +56,8 @@ async function syncEntitlements(client: PoolClient, planId: string, plan: PlanRe
     { key: "max_upload_size_bytes", enabled: true, limit: plan.maxUploadSizeBytes },
     { key: "max_files_per_upload", enabled: true, limit: plan.maxFilesPerUpload },
     { key: "max_collection_size_bytes", enabled: true, limit: plan.maxCollectionSizeBytes },
+    { key: "default_expiration_hours", enabled: true, limit: plan.defaultExpirationHours },
+    { key: "max_expiration_hours", enabled: true, limit: plan.maxExpirationHours },
   ];
   for (const entry of entries) {
     await client.query(
@@ -50,7 +72,8 @@ async function syncEntitlements(client: PoolClient, planId: string, plan: PlanRe
 
 const PLAN_COLUMNS = `id, slug, name, description, price_cents, currency, billing_interval,
   max_file_size_bytes, max_upload_size_bytes, max_files_per_upload, max_collection_size_bytes,
-  allowed_expiration_hours, download_limits, features, is_active, is_coming_soon, is_default, display_order`;
+  allowed_expiration_hours, default_expiration_hours, max_expiration_hours, allowed_file_types,
+  download_limits, features, is_active, is_coming_soon, is_default, display_order`;
 
 export async function createPlan(input: PlanInput, adminId: string, ipHash: string | null): Promise<PlanRecord> {
   const plan = normalize(input);
@@ -64,8 +87,9 @@ export async function createPlan(input: PlanInput, adminId: string, ipHash: stri
       `INSERT INTO plans (
          slug, name, description, price_cents, currency, billing_interval,
          max_file_size_bytes, max_upload_size_bytes, max_files_per_upload, max_collection_size_bytes,
-         allowed_expiration_hours, download_limits, features, is_active, is_coming_soon, is_default, display_order
-       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`,
+         allowed_expiration_hours, default_expiration_hours, max_expiration_hours, allowed_file_types,
+         download_limits, features, is_active, is_coming_soon, is_default, display_order
+       ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING id`,
       [
         plan.slug,
         plan.name,
@@ -78,6 +102,9 @@ export async function createPlan(input: PlanInput, adminId: string, ipHash: stri
         plan.maxFilesPerUpload,
         plan.maxCollectionSizeBytes,
         plan.allowedExpirationHours,
+        plan.defaultExpirationHours,
+        plan.maxExpirationHours,
+        plan.allowedFileTypes,
         plan.downloadLimits,
         JSON.stringify(plan.features),
         plan.isActive,
@@ -129,8 +156,9 @@ export async function updatePlan(
     await client.query(
       `UPDATE plans SET slug=$2, name=$3, description=$4, price_cents=$5, currency=$6, billing_interval=$7,
          max_file_size_bytes=$8, max_upload_size_bytes=$9, max_files_per_upload=$10, max_collection_size_bytes=$11,
-         allowed_expiration_hours=$12, download_limits=$13, features=$14, is_active=$15, is_coming_soon=$16,
-         is_default=$17, display_order=$18
+         allowed_expiration_hours=$12, default_expiration_hours=$13, max_expiration_hours=$14, allowed_file_types=$15,
+         download_limits=$16, features=$17, is_active=$18, is_coming_soon=$19,
+         is_default=$20, display_order=$21
        WHERE id = $1`,
       [
         planId,
@@ -145,6 +173,9 @@ export async function updatePlan(
         plan.maxFilesPerUpload,
         plan.maxCollectionSizeBytes,
         plan.allowedExpirationHours,
+        plan.defaultExpirationHours,
+        plan.maxExpirationHours,
+        plan.allowedFileTypes,
         plan.downloadLimits,
         JSON.stringify(plan.features),
         plan.isActive,

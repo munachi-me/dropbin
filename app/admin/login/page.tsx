@@ -17,9 +17,7 @@ export default async function AdminLoginPage() {
   return (
     <div className="grid min-h-dvh lg:grid-cols-[0.9fr_1.1fr]">
       <aside className="hidden flex-col justify-between bg-sidebar p-8 text-sidebar-foreground lg:flex">
-        <Link href="/">
-          <Logo inverted />
-        </Link>
+        <Logo inverted />
         <div className="max-w-sm">
           <p className="text-[10px] uppercase tracking-[0.18em] text-sidebar-muted">Platform operations</p>
           <h1 className="display mt-4 text-5xl">The other side of the handoff.</h1>
@@ -34,7 +32,7 @@ export default async function AdminLoginPage() {
       <main className="flex flex-col justify-center px-5 py-10 sm:px-10 lg:px-16">
         <div className="w-full max-w-sm">
           <div className="lg:hidden">
-            <Link href="/"><Logo /></Link>
+            <Logo />
           </div>
           <div className="mt-8 border-b pb-5 lg:mt-0">
             <p className="eyebrow">Administrator access</p>

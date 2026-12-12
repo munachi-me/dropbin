@@ -25,6 +25,9 @@ export interface PlanRecord {
   maxFilesPerUpload: number;
   maxCollectionSizeBytes: number;
   allowedExpirationHours: number[];
+  defaultExpirationHours: number;
+  maxExpirationHours: number;
+  allowedFileTypes: string[];
   downloadLimits: number[];
   features: Record<string, boolean>;
   isActive: boolean;
