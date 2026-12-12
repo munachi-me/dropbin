@@ -40,8 +40,8 @@ AWS_SECRET_ACCESS_KEY=
 AWS_REGION=
 S3_BUCKET=
 
-# Application secret
-AUTH_SECRET=
+# Cron / non-admin HMAC secret
+CRON_SECRET=
 
 # ADMIN
 ADMIN_USERNAME=
@@ -73,7 +73,7 @@ Requirements: Node.js 20+, a PostgreSQL database and an S3-compatible bucket.
 ```bash
 npm install
 cp .env.example .env.local
-# fill in DATABASE_URL, DATABASE_URL_POOLED, the S3 values, AUTH_SECRET and the admin values
+# fill in DATABASE_URL, DATABASE_URL_POOLED, the S3 values, CRON_SECRET and the admin values
 npm run db:setup
 npm run storage:setup
 npm run dev
@@ -97,7 +97,7 @@ AWS_ACCESS_KEY_ID=test
 AWS_SECRET_ACCESS_KEY=test
 AWS_REGION=us-east-1
 S3_BUCKET=dropbin
-AUTH_SECRET=replace-with-at-least-32-random-characters
+CRON_SECRET=replace-with-at-least-32-random-characters
 ADMIN_USERNAME=admin
 ADMIN_PASSWORD=change-this-to-a-strong-password
 ADMIN_SESSION_SECRET=replace-with-at-least-32-random-characters
@@ -105,11 +105,11 @@ ADMIN_SESSION_SECRET=replace-with-at-least-32-random-characters
 
 ## Admin bootstrap
 
-1. Set `AUTH_SECRET`, `ADMIN_USERNAME`, `ADMIN_PASSWORD` and `ADMIN_SESSION_SECRET`.
+1. Set `CRON_SECRET`, `ADMIN_USERNAME`, `ADMIN_PASSWORD` and `ADMIN_SESSION_SECRET`.
 2. Run `npm run db:seed` (or `npm run db:setup`).
 3. Sign in at `/admin/login` with the configured username and password.
 
-The password is hashed with scrypt before it is written to PostgreSQL. The plaintext password is never stored, logged, returned by an API or exposed to browser code. `AUTH_SECRET` is the general application HMAC secret for non-admin operations, including hashed IP addresses and the cleanup endpoint. `ADMIN_SESSION_SECRET` is used only to sign HTTP-only admin session cookies. Both must be at least 32 characters and must be different values.
+The password is hashed with scrypt before it is written to PostgreSQL. The plaintext password is never stored, logged, returned by an API or exposed to browser code. `CRON_SECRET` authenticates the cleanup endpoint and keys non-admin IP hashes. `ADMIN_SESSION_SECRET` is used only to sign HTTP-only admin session cookies. Both must be at least 32 characters and must be different values.
 
 There is no public admin-registration page. The first super-admin can create additional administrators from `/admin/admins`, assign roles and permissions, suspend or reactivate accounts, reset passwords and review activity. The last active super-admin cannot be demoted, suspended or removed.
 
@@ -184,10 +184,10 @@ Run it from the admin cleanup page, with `npm run cleanup`, or through the authe
 
 ```bash
 curl -X POST https://your-app.example.com/api/cron/cleanup \
-  -H "Authorization: Bearer $AUTH_SECRET"
+  -H "Authorization: Bearer $CRON_SECRET"
 ```
 
-The endpoint also accepts `x-cleanup-secret: $AUTH_SECRET`. Schedule it with Vercel Cron, a platform scheduler, or a system cron job. The admin cleanup page shows the latest run and failures.
+The endpoint also accepts `x-cleanup-secret: $CRON_SECRET`. Schedule it with Vercel Cron, a platform scheduler, or a system cron job. The admin cleanup page shows the latest run and failures.
 
 ## Database schema
 
@@ -259,7 +259,7 @@ Create the test database and bucket first, then apply migrations and seed it wit
 4. Run `npm run db:setup` once against the production database. It is idempotent.
 5. Run `npm run storage:setup` or configure the bucket and CORS manually.
 6. Deploy with `npm run build` and `npm run start`, or the platform's Next.js integration.
-7. Schedule `POST /api/cron/cleanup` with `Authorization: Bearer $AUTH_SECRET` (or `x-cleanup-secret`). Keep the secret server-side.
+7. Schedule `POST /api/cron/cleanup` with `Authorization: Bearer $CRON_SECRET` (or `x-cleanup-secret`). Keep the secret server-side.
 8. Verify `/api/health`, `/admin/login`, `/drop` and a complete upload/download/management cycle.
 
 `next.config.ts` uses `output: "standalone"`. If you run the output directly, start `.next/standalone/server.js` and copy `.next/static` and `public/` beside it. `next start` works in development and on platforms that handle standalone output, but prints a warning with this configuration.
@@ -270,15 +270,15 @@ Browser uploads use presigned POST directly to the bucket. Allow the app origin 
 
 ### Security notes
 
-- Keep `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AUTH_SECRET`, `ADMIN_PASSWORD` and `ADMIN_SESSION_SECRET` server-side only.
+- Keep `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `CRON_SECRET`, `ADMIN_PASSWORD` and `ADMIN_SESSION_SECRET` server-side only.
 - Use HTTPS in production; admin cookies are marked `Secure` when the app URL is HTTPS or `NODE_ENV=production`.
 - Back up PostgreSQL and the bucket according to your retention policy.
-- Rotate storage keys, `AUTH_SECRET` and `ADMIN_SESSION_SECRET` if they are exposed.
+- Rotate storage keys, `CRON_SECRET` and `ADMIN_SESSION_SECRET` if they are exposed.
 - Do not send private management links to recipients. The completion screen and management page both warn about this.
 
 ## Known limitations
 
 - Payment checkout and subscription activation are not implemented; paid plans are marked coming soon or rejected at upload initialization.
-- The cleanup endpoint uses `AUTH_SECRET` as its bearer secret; there is no separate cron secret in the confirmed environment.
+- The cleanup endpoint uses `CRON_SECRET` as its bearer secret.
 - The application does not inspect object contents beyond a MIME prefix check; malware scanning is an operator responsibility.
 - `NEXT_PUBLIC_APP_URL` is a build-time value for client bundles. Rebuild after changing it.

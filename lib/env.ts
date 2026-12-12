@@ -9,7 +9,7 @@ const serverEnvSchema = z.object({
   AWS_SECRET_ACCESS_KEY: z.string().min(1),
   AWS_REGION: z.string().min(1),
   S3_BUCKET: z.string().min(1),
-  AUTH_SECRET: z.string().min(32),
+  CRON_SECRET: z.string().min(32),
   ADMIN_USERNAME: z.string().min(1),
   ADMIN_PASSWORD: z.string().min(8),
   ADMIN_SESSION_SECRET: z.string().min(32),

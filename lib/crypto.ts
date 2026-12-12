@@ -80,7 +80,7 @@ export async function verifyPassword(password: string, stored: string | null): P
 
 export function hashIp(ip: string | null | undefined): string | null {
   if (!ip) return null;
-  return createHmac("sha256", getEnv().AUTH_SECRET).update(ip).digest("hex");
+  return createHmac("sha256", getEnv().CRON_SECRET).update(ip).digest("hex");
 }
 
 export function signSessionId(sessionId: string): string {
