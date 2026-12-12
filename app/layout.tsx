@@ -22,11 +22,24 @@ export const metadata: Metadata = {
     type: "website",
     url: appUrl(),
     siteName: "DropBin",
+    images: [
+      {
+        url: "/brand/dropbin-og.png",
+        width: 1200,
+        height: 630,
+        alt: "DropBin — guest-first file sharing with a public download link and a private management link.",
+      },
+    ],
   },
   twitter: {
     card: "summary_large_image",
     title: "DropBin — Share files without an account",
     description: "Public download links, private management links, no registration.",
+    images: ["/brand/dropbin-og.png"],
+  },
+  icons: {
+    icon: "/icon.svg",
+    apple: "/apple-icon.png",
   },
   robots: { index: true, follow: true },
 };

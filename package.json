@@ -19,7 +19,9 @@
     "cleanup": "tsx scripts/cleanup.ts",
     "db:diagnose": "tsx scripts/diagnose-plans.ts",
     "db:repair-guest": "tsx scripts/repair-guest-plan.ts",
-    "storage:check": "tsx scripts/check-storage.ts"
+    "storage:check": "tsx scripts/check-storage.ts",
+    "storage:cors:apply": "tsx scripts/storage-cors.ts --apply",
+    "storage:cors:check": "tsx scripts/storage-cors.ts --check"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1095.0",

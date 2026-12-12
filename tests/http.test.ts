@@ -108,6 +108,17 @@ run("HTTP application", () => {
     const health = await request("/api/health");
     expect(health.status).toBe(200);
     expect(health.data.status).toBe("ok");
+    const drop = await fetch(`${BASE}/drop`);
+    const dropHtml = await drop.text();
+    expect(dropHtml).toContain("Workspace");
+    expect(dropHtml).toContain("Guest upload");
+    expect(dropHtml).toContain("Send files. Keep control.");
+    const icon = await fetch(`${BASE}/icon.svg`);
+    expect(icon.status).toBe(200);
+    expect(await icon.text()).toContain("<svg");
+    const og = await fetch(`${BASE}/brand/dropbin-og.png`);
+    expect(og.status).toBe(200);
+    expect(og.headers.get("content-type")).toContain("image/png");
   });
 
   it("requires the cleanup secret and is idempotent", async () => {
@@ -138,10 +149,13 @@ run("HTTP application", () => {
     expect(init.manageUrl).toContain("/manage/");
     const sharePage = await fetch(`${BASE}/s/${token}`);
     expect(sharePage.status).toBe(200);
-    expect(await sharePage.text()).toContain("http-notes.txt");
+    const shareHtml = await sharePage.text();
+    expect(shareHtml).toContain("http-notes.txt");
+    expect(shareHtml).toContain("Recipient view");
     const info = await request(`/api/s/${token}`);
     expect(info.status).toBe(200);
     expect(info.data.available).toBe(true);
+    expect(JSON.stringify(init)).not.toMatch(/secretAccessKey|AWS_SECRET_ACCESS_KEY/i);
     const download = await fetch(`${BASE}/api/s/${token}/download`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -182,7 +196,9 @@ run("HTTP application", () => {
     const token = complete.shareLinks[0].token;
     const managePage = await fetch(`${BASE}/manage/${init.managementToken}`);
     expect(managePage.status).toBe(200);
-    expect(await managePage.text()).toContain("private");
+    const manageHtml = await managePage.text();
+    expect(manageHtml).toContain("private");
+    expect(manageHtml).toContain("Private management");
     const publicAsManage = await request(`/api/manage/${token}`);
     expect(publicAsManage.status).toBe(404);
     const patch = await fetch(`${BASE}/api/manage/${init.managementToken}`, {

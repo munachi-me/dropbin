@@ -3,7 +3,10 @@ import { z } from "zod";
 const serverEnvSchema = z.object({
   NEXT_PUBLIC_APP_URL: z.string().trim().min(1),
   DATABASE_URL: z.string().trim().min(1),
-  DATABASE_URL_POOLED: z.string().trim().min(1).optional(),
+  DATABASE_URL_POOLED: z.preprocess(
+    (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+    z.string().trim().min(1).optional(),
+  ),
   AWS_ENDPOINT_URL_S3: z.string().trim().min(1),
   AWS_ACCESS_KEY_ID: z.string().trim().min(1),
   AWS_SECRET_ACCESS_KEY: z.string().trim().min(1),
@@ -13,6 +16,8 @@ const serverEnvSchema = z.object({
   ADMIN_USERNAME: z.string().trim().min(1),
   ADMIN_PASSWORD: z.string().trim().min(8),
   ADMIN_SESSION_SECRET: z.string().trim().min(32),
+}).refine((env) => env.CRON_SECRET !== env.ADMIN_SESSION_SECRET, {
+  message: "CRON_SECRET and ADMIN_SESSION_SECRET must be different values.",
 });
 
 export type ServerEnv = z.infer<typeof serverEnvSchema>;
@@ -23,7 +28,9 @@ export function getEnv(): ServerEnv {
   if (cached) return cached;
   const parsed = serverEnvSchema.safeParse(process.env);
   if (!parsed.success) {
-    const invalid = parsed.error.issues.map((issue) => issue.path.join(".")).join(", ");
+    const invalid = parsed.error.issues
+      .map((issue) => (issue.path.length > 0 ? issue.path.join(".") : issue.message))
+      .join(", ");
     throw new Error(`Invalid or missing environment variables: ${invalid}`);
   }
   cached = parsed.data;

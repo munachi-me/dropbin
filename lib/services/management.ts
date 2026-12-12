@@ -336,9 +336,11 @@ export async function completeAddFiles(
   const addedBytes = verified.reduce((sum, file) => sum + file.size, 0);
   const totalFiles = Number(row.file_count) + verified.length;
   if (totalFiles > Number(row.max_files)) {
+    await deleteFilesByIds({ fileIds: verified.map((file) => file.id), reason: "aborted" }).catch(() => undefined);
     throw new ApiError(400, "UPLOAD_FILE_LIMIT", "Adding these files would exceed this upload's file limit.");
   }
   if (Number(row.total_bytes) + addedBytes > Number(row.max_total_size_bytes)) {
+    await deleteFilesByIds({ fileIds: verified.map((file) => file.id), reason: "aborted" }).catch(() => undefined);
     throw new ApiError(
       413,
       "UPLOAD_TOO_LARGE",

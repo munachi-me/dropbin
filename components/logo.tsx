@@ -14,30 +14,32 @@ export function LogoMark({
       className={cn("size-8 shrink-0", className)}
       role="img"
       aria-label={title}
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
     >
       <rect width="32" height="32" rx="8.5" fill="var(--primary)" />
       <path
-        d="M10.4 8.2h7.3l3.9 3.9v11.7H10.4V8.2Z"
+        d="M7.6 12.2V9.8c0-1.2 1-2.2 2.2-2.2h2.4"
+        stroke="var(--primary-foreground)"
+        strokeWidth="2.1"
+        strokeLinecap="round"
+      />
+      <path
+        d="M24.4 19.8v2.4c0 1.2-1 2.2-2.2 2.2h-2.4"
+        stroke="var(--primary-foreground)"
+        strokeWidth="2.1"
+        strokeLinecap="round"
+      />
+      <path
+        d="M16 8.6c-3.35 4.05-5.05 6.45-5.05 8.45a5.05 5.05 0 0 0 10.1 0c0-2-1.7-4.4-5.05-8.45Z"
         fill="var(--primary-foreground)"
       />
       <path
-        d="M17.7 8.2v3.9h3.9"
-        fill="none"
+        d="m13.55 17.1 1.7 1.7 3.45-3.45"
         stroke="var(--primary)"
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M16 13.1c-1.55 1.9-2.35 3.1-2.35 4.15a2.35 2.35 0 0 0 4.7 0c0-1.05-.8-2.25-2.35-4.15Z"
-        fill="var(--primary)"
-      />
-      <path
-        d="M13.2 22.1h5.6"
-        fill="none"
-        stroke="var(--primary)"
-        strokeWidth="1.5"
+        strokeWidth="1.9"
         strokeLinecap="round"
-        opacity=".45"
+        strokeLinejoin="round"
       />
     </svg>
   );
@@ -58,10 +60,10 @@ export function Logo({
     <>
       <LogoMark />
       {markOnly ? null : (
-        <>
-          <span className="text-[16px] font-semibold tracking-[-0.045em]">dropbin</span>
-          <span className="mt-2 size-1.5 rounded-full bg-primary" aria-hidden="true" />
-        </>
+        <span className="flex items-baseline gap-1">
+          <span className="text-[16px] font-semibold tracking-[-0.05em]">dropbin</span>
+          <span className="size-1.5 rounded-full bg-primary" aria-hidden="true" />
+        </span>
       )}
     </>
   );

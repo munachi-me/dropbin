@@ -31,14 +31,22 @@ async function main() {
   const Bucket = env("S3_BUCKET");
   await client.send(new HeadBucketCommand({ Bucket }));
   console.log("Storage: bucket reachable");
+  const { validateStorageCors } = await import("@/lib/storage-cors");
+  let corsRules;
   try {
     const cors = await client.send(new GetBucketCorsCommand({ Bucket }));
-    const rules = cors.CORSRules ?? [];
-    console.log(
-      `Storage: CORS rules: ${rules.length ? rules.map((rule) => `${rule.AllowedOrigins?.join("|")} -> ${rule.AllowedMethods?.join(",")}`).join("; ") : "none"}`,
-    );
+    corsRules = cors.CORSRules;
   } catch {
-    console.log("Storage: CORS rules: none");
+    corsRules = undefined;
+  }
+  const validation = validateStorageCors(corsRules);
+  console.log(
+    `Storage: CORS rules: ${validation.origins.length ? validation.origins.join("|") : "none"} -> ${validation.methods.join(",") || "none"}`,
+  );
+  for (const warning of validation.warnings) console.warn(`Storage: warning: ${warning}`);
+  if (!validation.ok) {
+    for (const error of validation.errors) console.error(`Storage: CORS error: ${error}`);
+    throw new Error("Bucket CORS is not correctly configured. Run npm run storage:cors:apply.");
   }
 
   if (!process.argv.includes("--write")) {

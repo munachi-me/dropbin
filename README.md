@@ -17,7 +17,8 @@ The application is built with Next.js App Router, TypeScript, Neon PostgreSQL an
 - Database-driven plans, entitlements, public pricing, platform settings and contact messages.
 - Server-side enforcement of expiry, download limits, passwords, file sizes, MIME types, plan limits and permissions.
 - Public site pages: `/`, `/features`, `/how-it-works`, `/pricing`, `/faq`, `/contact`, `/privacy`, `/terms` and `/drop`.
-- Light and dark themes, responsive layouts, toasts, confirmations, loading states, empty states and error states.
+- A branded workspace shell for guest upload, share and management pages, with responsive navigation, light and dark themes, toasts, confirmations, loading states, empty states and error states.
+- Brand assets, web manifest and Open Graph metadata for the DropBin identity.
 
 Paid checkout is intentionally not implemented. Plans are configurable and the entitlement layer is ready for a future payment provider.
 
@@ -66,7 +67,7 @@ All storage operations go through `lib/storage.ts`, which uses `@aws-sdk/client-
 - Browser uploads use short-lived presigned POST policies. Permanent storage credentials never reach the browser.
 - PostgreSQL stores object keys and metadata only; file bytes live in the bucket.
 - `npm run storage:setup` creates the bucket when the provider permits it and configures CORS for the app URL and any `S3_CORS_ORIGINS` entries.
-- `npm run storage:cors` re-applies CORS and prints the resulting rules. Browser uploads only need `POST`; download bytes are streamed through the app.
+- `npm run storage:cors:apply` applies CORS; `npm run storage:cors:check` verifies the live rules without changing them. Browser uploads only need `POST`; download bytes are streamed through the app.
 - No Supabase Storage, Filebase, Cloudinary, Firebase Storage or application filesystem is used for permanent file storage.
 
 ### Plan and entitlement model
@@ -118,7 +119,7 @@ ADMIN_SESSION_SECRET=replace-with-at-least-32-random-characters
 
 1. Set `CRON_SECRET`, `ADMIN_USERNAME`, `ADMIN_PASSWORD` and `ADMIN_SESSION_SECRET`.
 2. Run `npm run db:seed` (or `npm run db:setup`).
-3. Sign in at `/admin/login` with the configured username and password.
+3. Sign in at `/admin/login` with the configured username and password. The bootstrap credentials initialize the first account; changing `ADMIN_PASSWORD` later does not rewrite the stored hash. Use the account page or another super-admin to rotate it.
 
 The password is hashed with scrypt before it is written to PostgreSQL. The plaintext password is never stored, logged, returned by an API or exposed to browser code. `CRON_SECRET` authenticates the cleanup endpoint and keys non-admin IP hashes. `ADMIN_SESSION_SECRET` is used only to sign HTTP-only admin session cookies. Both must be at least 32 characters and must be different values.
 
@@ -234,7 +235,7 @@ Route handlers use Zod schemas in `lib/validation.ts`, consistent `ApiError` res
 
 The repository includes:
 
-- `tests/integration.test.ts` — 24 service-level integration tests against an isolated test PostgreSQL database and test S3 bucket.
+- `tests/integration.test.ts` — 30 service-level integration tests against an isolated test PostgreSQL database and test S3 bucket.
 - `tests/http.test.ts` — 7 HTTP end-to-end tests. They are skipped unless `DROPBIN_TEST_BASE_URL` points at a running server.
 
 Verified commands:
@@ -242,11 +243,13 @@ Verified commands:
 ```bash
 npm run typecheck
 npm run lint
-npm test
+DROPBIN_TEST_BASE_URL=http://localhost:3100 npm test
 npm run build
 ```
 
-The suites were executed in this environment against a local PostgreSQL 17 test database and a local S3-compatible test server (moto) using a separate `dropbin-test` bucket. The service suite covers single and multiple uploads, collections, aborted uploads, failed-completion retry, invalid/oversized files, unique and invalid tokens, password-protected downloads, expiry before cleanup, download-limit concurrency, guest deletion, adding files while preserving links/settings, empty-collection recovery, expired management tokens, public-link expiry with a still-usable management link, admin login failures, administrator creation/suspension/removal, last-super-admin protection, global file/upload/collection administration, failed storage deletion and retry, cleanup, dashboard metrics, audit records and plan management. The HTTP suite covers the public pages, cleanup authorization and idempotency, upload init/complete, share pages, downloads, password checks, management link separation, immutable settings attempts, collection add/delete, admin login, global listing, admin deletion, logout and unauthenticated access.
+The complete suite is 37 tests: 30 service/integration tests and 7 HTTP tests. The HTTP tests require a running server and are skipped when `DROPBIN_TEST_BASE_URL` is unset.
+
+The suites were executed in this environment against a local PostgreSQL 17 test database and a local S3-compatible test server (moto) using a separate `dropbin-test` bucket. The final run reported 37 passing tests, and the production build completed successfully. The service suite covers single and multiple uploads, collections, aborted uploads, failed-completion retry, invalid/oversized files, unique and invalid tokens, password-protected downloads, expiry before cleanup, download-limit concurrency, guest deletion, adding files while preserving links/settings, empty-collection recovery, expired management tokens, public-link expiry with a still-usable management link, admin login failures, administrator creation/suspension/removal, last-super-admin protection, global file/upload/collection administration, failed storage deletion and retry, cleanup, dashboard metrics, audit records and plan management. The HTTP suite covers the public pages, cleanup authorization and idempotency, upload init/complete, share pages, downloads, password checks, management link separation, immutable settings attempts, collection add/delete, admin login, global listing, admin deletion, logout and unauthenticated access.
 
 To run the HTTP suite locally:
 
@@ -282,9 +285,9 @@ Create the test database and bucket first, apply migrations with `DATABASE_URL=.
 
 ### Storage CORS
 
-Browser uploads use presigned POST directly to the bucket, so the bucket must allow the exact app origin for `POST` with the headers the browser sends. Downloads are streamed by the application, so `GET`/`HEAD` are not required for normal use. `npm run storage:setup` or `npm run storage:cors` applies this automatically when the provider supports the S3 CORS API; `npm run storage:check` prints the current rules.
+Browser uploads use presigned POST directly to the bucket, so the bucket must allow the exact app origin for `POST` with the headers the browser sends. Downloads are streamed by the application, so `GET`/`HEAD` are not required for normal use. `npm run storage:setup` or `npm run storage:cors:apply` applies this automatically when the provider supports the S3 CORS API; `npm run storage:check` and `npm run storage:cors:check` print and validate the current rules.
 
-A missing CORS rule produces the browser error “Response to preflight request doesn't pass access control check”. Set `NEXT_PUBLIC_APP_URL` to the deployed origin and run `npm run storage:cors` after changing the domain. Use `S3_CORS_ORIGINS` for additional origins such as a custom domain or preview host.
+A missing CORS rule produces the browser error “Response to preflight request doesn't pass access control check”. Set `NEXT_PUBLIC_APP_URL` to the deployed origin and run `npm run storage:cors:apply` after changing the domain. Use `S3_CORS_ORIGINS` for additional origins such as a custom domain or preview host.
 
 ### Security notes
 

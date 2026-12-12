@@ -67,6 +67,33 @@ export default async function AdminCleanupPage() {
         )}
       </section>
 
+      <section className="border p-5">
+        <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h2 className="text-sm font-semibold">Database records</h2>
+            <p className="text-xs text-muted-foreground">Live row counts from PostgreSQL. File bytes are never stored here.</p>
+          </div>
+          <p className="mono text-[10px] text-muted-foreground">audit logs are retained</p>
+        </div>
+        <dl className="mt-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4 lg:grid-cols-8">
+          {[
+            ["Uploads", overview.database.uploadSessions],
+            ["Files", overview.database.files],
+            ["Collections", overview.database.collections],
+            ["Mgmt tokens", overview.database.managementTokens],
+            ["Share links", overview.database.shareLinks],
+            ["Download events", overview.database.downloadEvents],
+            ["Deletion jobs", overview.database.deletionJobs],
+            ["Audit logs", overview.database.auditLogs],
+          ].map(([label, value]) => (
+            <div key={label} className="border-l-2 border-border pl-2.5">
+              <dt className="text-[10px] uppercase tracking-[0.1em] text-muted-foreground">{label}</dt>
+              <dd className="mono mt-1 text-base font-semibold">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+
       <section className="border overflow-hidden">
         <div className="border-b px-4 py-3">
           <h2 className="text-sm font-semibold">Failed deletion jobs</h2>

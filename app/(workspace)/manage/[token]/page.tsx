@@ -22,8 +22,8 @@ export default async function ManagePage({ params }: { params: Promise<{ token: 
         ? error.message
         : "This management link could not be opened. Check the link and try again.";
     return (
-      <div className="container-page py-16">
-        <div className="mx-auto max-w-lg border p-7 text-center sm:p-8">
+      <div className="mx-auto w-full max-w-7xl px-4 py-10 sm:px-6 sm:py-12 lg:px-8">
+        <div className="mx-auto max-w-lg border bg-card p-7 text-center sm:p-8">
           <div className="mx-auto grid size-10 place-items-center rounded-[3px] bg-warning/10 text-warning">
             <KeyRound className="size-6" />
           </div>
@@ -54,7 +54,12 @@ export default async function ManagePage({ params }: { params: Promise<{ token: 
   }
 
   return (
-    <div className="container-page py-10 sm:py-14">
+    <div className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
+      <div className="mb-4 flex items-center gap-2 text-[11px] text-muted-foreground">
+        <Link href="/drop" className="hover:text-foreground">Workspace</Link>
+        <span>/</span>
+        <span>Private management</span>
+      </div>
       <ManageClient token={token} initialSession={session} blockedExtensions={blockedExtensions} />
     </div>
   );

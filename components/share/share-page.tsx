@@ -40,15 +40,15 @@ export function SharePage({
   const title = kind === "file" ? "Shared file" : "Shared collection";
 
   return (
-    <div className="container-wide py-8 sm:py-12">
-      <div className="mx-auto max-w-5xl">
+    <div className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
+      <div className="mx-auto max-w-6xl">
         <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
-          <Link href="/" className="hover:text-foreground">DropBin</Link>
+          <Link href="/drop" className="hover:text-foreground">Workspace</Link>
           <span>/</span>
-          <span>{title}</span>
+          <span>Recipient view</span>
         </div>
 
-        <header className="mt-6 border-b pb-6">
+        <header className="mt-4 border-b pb-5">
           <div className="flex flex-wrap items-center gap-2">
             <span className="badge badge-primary">
               <Link2 className="size-3" />
@@ -62,8 +62,8 @@ export function SharePage({
             ) : null}
             {unavailable ? <span className="badge badge-danger">Unavailable</span> : null}
           </div>
-          <h1 className="display mt-4 break-words text-4xl sm:text-5xl">{info.title}</h1>
-          <p className="mt-3 text-sm text-muted-foreground">
+          <h1 className="mt-3 break-words text-2xl font-semibold tracking-tight sm:text-3xl">{info.title}</h1>
+          <p className="mt-2 text-sm text-muted-foreground">
             {kind === "collection"
               ? `${pluralize(info.files.length, "file")} · ${formatBytes(info.totalBytes)}`
               : info.files[0]
@@ -80,14 +80,14 @@ export function SharePage({
         ) : null}
 
         {unavailable ? (
-          <div className="mt-8 border border-dashed p-8 text-center sm:p-12">
+          <div className="mt-6 border border-dashed bg-card/50 p-8 text-center sm:p-12">
             <AlertCircle className="mx-auto size-6 text-muted-foreground" />
             <h2 className="mt-4 text-xl font-semibold">{copy.title}</h2>
             <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">{copy.description}</p>
             <Link href="/drop" className="btn btn-secondary mt-5">Upload a new file</Link>
           </div>
         ) : (
-          <div className="mt-8 grid gap-10 lg:grid-cols-[1.4fr_0.6fr] lg:gap-14">
+          <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px] lg:gap-8">
             <div>
               {kind === "file" && info.files[0] ? (
                 <div className="flex items-center gap-4 border-b pb-5">
@@ -105,7 +105,7 @@ export function SharePage({
               <DownloadPanel kind={kind} token={info.token} files={info.files} hasPassword={info.hasPassword} />
             </div>
 
-            <aside className="space-y-5">
+            <aside className="space-y-4 border bg-card/60 p-4 lg:sticky lg:top-20 lg:self-start">
               <div className="border-b pb-2">
                 <p className="eyebrow">Availability</p>
               </div>

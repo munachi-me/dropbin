@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 190 32" role="img" aria-label="DropBin">
+  <rect width="32" height="32" rx="8.5" fill="#c93a1a"/>
+  <path d="M7.6 12.2V9.8c0-1.2 1-2.2 2.2-2.2h2.4" fill="none" stroke="#fdfbf6" stroke-width="2.1" stroke-linecap="round"/>
+  <path d="M24.4 19.8v2.4c0 1.2-1 2.2-2.2 2.2h-2.4" fill="none" stroke="#fdfbf6" stroke-width="2.1" stroke-linecap="round"/>
+  <path d="M16 8.6c-3.35 4.05-5.05 6.45-5.05 8.45a5.05 5.05 0 0 0 10.1 0c0-2-1.7-4.4-5.05-8.45Z" fill="#fdfbf6"/>
+  <path d="m13.55 17.1 1.7 1.7 3.45-3.45" fill="none" stroke="#c93a1a" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="43" y="22" fill="#1a1d1f" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="18" font-weight="650" letter-spacing="-0.9">dropbin</text>
+  <circle cx="147" cy="21" r="2.2" fill="#c93a1a"/>
+</svg>

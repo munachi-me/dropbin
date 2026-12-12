@@ -11,7 +11,7 @@ export function formatBytes(bytes: number | bigint | null | undefined): string {
   const units = ["B", "KB", "MB", "GB", "TB"];
   const exponent = Math.min(Math.floor(Math.log(value) / Math.log(1024)), units.length - 1);
   const scaled = value / 1024 ** exponent;
-  const decimals = exponent === 0 ? 0 : scaled >= 100 ? 0 : scaled >= 10 ? 1 : 2;
+  const decimals = exponent === 0 || Number.isInteger(scaled) ? 0 : scaled >= 10 ? 1 : 2;
   return `${scaled.toFixed(decimals)} ${units[exponent]}`;
 }
 

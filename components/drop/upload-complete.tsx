@@ -37,17 +37,20 @@ export function UploadComplete({
   const totalBytes = result.files.reduce((sum, file) => sum + file.size, 0);
 
   return (
-    <div className="mx-auto max-w-4xl animate-slide-up">
-      <div className="border-b pb-6">
-        <p className="eyebrow">Upload complete</p>
-        <h1 className="display mt-2 text-4xl sm:text-5xl">Two links. Different jobs.</h1>
-        <p className="mt-3 max-w-2xl text-sm leading-relaxed text-muted-foreground">
+    <div className="mx-auto max-w-5xl animate-slide-up space-y-5">
+      <div className="border-b pb-5">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="badge badge-success">Upload complete</span>
+          <span className="badge badge-muted">{mode === "collection" ? "Collection" : "Single file"}</span>
+        </div>
+        <h1 className="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">Two links. Different jobs.</h1>
+        <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground">
           Send the public link to recipients. Save the private management link for yourself. The management link will not
           be shown again.
         </p>
       </div>
 
-      <section className="border-b py-6">
+      <section className="border bg-card p-4 sm:p-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
             <span className="grid size-8 place-items-center rounded-[3px] bg-primary text-primary-foreground">
@@ -126,7 +129,7 @@ export function UploadComplete({
         </ul>
       </section>
 
-      <section className="border-b py-6">
+      <section className="border border-warning/30 bg-warning/5 p-4 sm:p-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
             <span className="grid size-8 place-items-center rounded-[3px] bg-warning text-warning-foreground">
@@ -160,7 +163,7 @@ export function UploadComplete({
         <div className="mt-4 border-l-2 border-warning bg-warning/5 px-4 py-3">
           <p className="text-sm leading-relaxed text-muted-foreground">
             This private link lets you manage your uploaded files. You can delete files or add more files to the collection,
-            but you cannot change the original upload settings. It expires on{" "}
+            but you cannot change the original upload settings. Save it now: it will not be shown again. It expires on{" "}
             <span className="font-medium text-foreground">{formatDate(result.managementExpiresAt)}</span>.
           </p>
         </div>
@@ -170,7 +173,7 @@ export function UploadComplete({
         </p>
       </section>
 
-      <div className="mt-6 flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 pt-1">
         <button type="button" onClick={onReset} className="btn btn-primary">
           <RefreshCw className="size-4" />
           Upload something else

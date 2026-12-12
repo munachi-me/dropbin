@@ -77,6 +77,8 @@ export default async function PricingPage() {
                     ["Per upload", formatBytes(free.maxUploadSizeBytes)],
                     ["Files per upload", String(free.maxFilesPerUpload)],
                     ["Collection limit", formatBytes(free.maxCollectionSizeBytes)],
+                    ["Default expiry", hoursLabel(free.defaultExpirationHours)],
+                    ["Maximum expiry", hoursLabel(free.maxExpirationHours)],
                     ["Expiration options", free.allowedExpirationHours.map(hoursLabel).join(", ")],
                     ["Download limits", free.downloadLimits.map((limit) => (limit === 0 ? "Unlimited" : String(limit))).join(", ")],
                   ].map(([label, value], index) => (

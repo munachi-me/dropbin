@@ -425,7 +425,7 @@ export function ManageClient({
             {session.publicLinkExpired ? <span className="badge badge-danger">Public link expired</span> : null}
             {session.collection ? <span className="badge badge-muted">Collection</span> : <span className="badge badge-muted">Single file</span>}
           </div>
-          <h1 className="display mt-3 text-balance text-4xl sm:text-5xl">
+          <h1 className="mt-3 text-balance text-2xl font-semibold tracking-tight sm:text-3xl">
             {session.collection?.name ?? session.files[0]?.name ?? "Upload management"}
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -450,7 +450,7 @@ export function ManageClient({
         </p>
       </div>
 
-      <div className="grid gap-8 lg:grid-cols-[1.4fr_0.6fr] lg:gap-12">
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-8">
         <div className="space-y-8">
           <section className="border">
             <div className="flex items-center justify-between gap-3 border-b bg-muted/30 px-4 py-3">
@@ -686,7 +686,7 @@ export function ManageClient({
           </section>
         </div>
 
-        <aside className="space-y-8">
+        <aside className="space-y-4 lg:sticky lg:top-20 lg:self-start">
           <section className="border p-4">
             <h2 className="flex items-center gap-2 text-sm font-semibold">
               <Link2 className="size-4 text-primary" />

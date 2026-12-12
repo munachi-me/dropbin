@@ -364,6 +364,10 @@ export async function completeUpload(input: {
 
   const totalBytes = verified.reduce((sum, item) => sum + item.size, 0);
   if (totalBytes > Number(session.max_total_size_bytes)) {
+    await deleteFilesByIds({
+      fileIds: verified.map((item) => item.file.id),
+      reason: "aborted",
+    }).catch(() => undefined);
     throw new ApiError(
       413,
       "UPLOAD_TOO_LARGE",

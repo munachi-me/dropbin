@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { GetBucketCorsCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { closePool, query } from "@/lib/db";
 import { buildObjectKey, getStorage } from "@/lib/storage";
 import { ensureBootstrap, restoreGuestPlan } from "@/lib/services/bootstrap";
@@ -19,6 +19,7 @@ import { loginAdmin, createAdmin, updateAdmin, deleteAdmin, listAdmins } from "@
 import { createPlan, updatePlan, deletePlan } from "@/lib/services/plans-admin";
 import { listPublicPlans, getGuestPlan, getGuestPlanStatus } from "@/lib/services/plans";
 import { listAudit } from "@/lib/services/audit";
+import { applyStorageCors, expectedStorageCors, validateStorageCors } from "@/lib/storage-cors";
 
 const s3 = new S3Client({
   endpoint: process.env.AWS_ENDPOINT_URL_S3,
@@ -156,6 +157,152 @@ describe("guest plan availability", () => {
     const freeCount = await query<{ count: string }>("SELECT count(*) FROM plans WHERE slug = 'free'");
     expect(Number(freeCount.rows[0].count)).toBe(1);
     await query("DELETE FROM plans WHERE slug = 'free-temp'");
+  });
+});
+
+describe("storage CORS", () => {
+  it("applies explicit production, local and upload-method rules to the bucket", async () => {
+    await applyStorageCors();
+    const cors = await s3.send(new GetBucketCorsCommand({ Bucket: process.env.S3_BUCKET! }));
+    const validation = validateStorageCors(cors.CORSRules);
+    const origins = expectedStorageCors().origins;
+    expect(origins).toContain(process.env.NEXT_PUBLIC_APP_URL!.replace(/\/+$/, ""));
+    expect(origins).toContain("http://localhost:3000");
+    expect(validation.ok, validation.errors.join("; ")).toBe(true);
+    expect(validation.methods).toContain("POST");
+    expect(validation.headers).toContain("*");
+    expect(validation.exposeHeaders.map((header) => header.toLowerCase())).toContain("etag");
+    expect(validation.maxAgeSeconds).toBeGreaterThanOrEqual(600);
+    expect(validation.origins).not.toContain("*");
+  });
+});
+
+describe("free plan limits", () => {
+  it("allows exactly 50 MB, including a split collection, and rejects one byte over", async () => {
+    const exact = await initUpload(
+      {
+        files: [{ name: "exact-50mb.bin", size: 50 * 1024 * 1024, type: "application/octet-stream" }],
+        settings: { mode: "individual", expirationHours: 1, downloadLimit: 5 },
+      },
+      context,
+    );
+    expect(exact.limits.maxTotalSizeBytes).toBe(50 * 1024 * 1024);
+    await abortUpload({ uploadId: exact.uploadId, uploadSecret: exact.uploadSecret });
+
+    const split = await initUpload(
+      {
+        files: [
+          { name: "split-a.bin", size: 25 * 1024 * 1024, type: "application/octet-stream" },
+          { name: "split-b.bin", size: 25 * 1024 * 1024, type: "application/octet-stream" },
+        ],
+        settings: { mode: "collection", expirationHours: 1, downloadLimit: 5 },
+      },
+      context,
+    );
+    await abortUpload({ uploadId: split.uploadId, uploadSecret: split.uploadSecret });
+
+    await expect(
+      initUpload(
+        {
+          files: [{ name: "over.bin", size: 50 * 1024 * 1024 + 1, type: "application/octet-stream" }],
+          settings: { mode: "individual", expirationHours: 1, downloadLimit: 5 },
+        },
+        context,
+      ),
+    ).rejects.toMatchObject({ status: 413, code: "FILE_TOO_LARGE" });
+
+    await expect(
+      initUpload(
+        {
+          files: [
+            { name: "over-a.bin", size: 30 * 1024 * 1024, type: "application/octet-stream" },
+            { name: "over-b.bin", size: 30 * 1024 * 1024, type: "application/octet-stream" },
+          ],
+          settings: { mode: "collection", expirationHours: 1, downloadLimit: 5 },
+        },
+        context,
+      ),
+    ).rejects.toMatchObject({ status: 413, code: "UPLOAD_TOO_LARGE" });
+  });
+
+  it("supports the four Free expiration options and rejects anything above two hours", async () => {
+    for (const expirationHours of [0.25, 0.5, 1, 2]) {
+      const init = await initUpload(
+        {
+          files: [{ name: `expiry-${expirationHours}.txt`, size: 4, type: "text/plain" }],
+          settings: { mode: "individual", expirationHours, downloadLimit: 5 },
+        },
+        context,
+      );
+      const ttl = new Date(init.expiresAt).getTime() - Date.now();
+      expect(ttl).toBeGreaterThan(expirationHours * 60 * 60 * 1000 - 10_000);
+      expect(ttl).toBeLessThanOrEqual(expirationHours * 60 * 60 * 1000 + 10_000);
+      await abortUpload({ uploadId: init.uploadId, uploadSecret: init.uploadSecret });
+    }
+    await expect(
+      initUpload(
+        {
+          files: [{ name: "too-long.txt", size: 4, type: "text/plain" }],
+          settings: { mode: "individual", expirationHours: 2.25, downloadLimit: 5 },
+        },
+        context,
+      ),
+    ).rejects.toMatchObject({ status: 400, code: "PLAN_EXPIRATION_MAX" });
+  });
+
+  it("defaults to one hour and uses the actual object size at completion", async () => {
+    const init = await initUpload(
+      {
+        files: [{ name: "actual-size.txt", size: 1, type: "text/plain" }],
+        settings: { mode: "individual", downloadLimit: 5 },
+      },
+      context,
+    );
+    const ttl = new Date(init.expiresAt).getTime() - Date.now();
+    expect(ttl).toBeGreaterThan(59 * 60 * 1000);
+    expect(ttl).toBeLessThanOrEqual(61 * 60 * 1000);
+    const body = Buffer.from("this is longer than the declared one byte");
+    await s3.send(
+      new PutObjectCommand({
+        Bucket: process.env.S3_BUCKET!,
+        Key: buildObjectKey(init.uploadId, init.files[0].id, init.files[0].name),
+        Body: body,
+        ContentType: "text/plain",
+      }),
+    );
+    await completeUpload({ uploadId: init.uploadId, uploadSecret: init.uploadSecret });
+    const row = await query<{ size_bytes: string }>("SELECT size_bytes FROM files WHERE id = $1", [init.files[0].id]);
+    expect(Number(row.rows[0].size_bytes)).toBe(body.length);
+  });
+
+  it("rejects an aggregate bypass and removes the uploaded objects", async () => {
+    const init = await initUpload(
+      {
+        files: [
+          { name: "bypass-a.bin", size: 1, type: "application/octet-stream" },
+          { name: "bypass-b.bin", size: 1, type: "application/octet-stream" },
+        ],
+        settings: { mode: "collection", expirationHours: 1, downloadLimit: 5 },
+      },
+      context,
+    );
+    const large = Buffer.alloc(26 * 1024 * 1024, 7);
+    for (const item of init.files) {
+      await s3.send(
+        new PutObjectCommand({
+          Bucket: process.env.S3_BUCKET!,
+          Key: buildObjectKey(init.uploadId, item.id, item.name),
+          Body: large,
+          ContentType: "application/octet-stream",
+        }),
+      );
+    }
+    await expect(
+      completeUpload({ uploadId: init.uploadId, uploadSecret: init.uploadSecret }),
+    ).rejects.toMatchObject({ status: 413, code: "UPLOAD_TOO_LARGE" });
+    for (const item of init.files) {
+      expect(await getStorage().headObject(buildObjectKey(init.uploadId, item.id, item.name))).toBeNull();
+    }
   });
 });
 
@@ -552,17 +699,68 @@ describe("admin platform", () => {
     await query("UPDATE upload_sessions SET expires_at = now() - interval '1 minute' WHERE id = $1", [init.uploadId]);
     await query("UPDATE share_links SET expires_at = now() - interval '1 minute' WHERE upload_session_id = $1", [init.uploadId]);
     expect((await getPublicShareInfo(tokenFor(complete.shareLinks, "file")))?.available).toBe(false);
+    const object = await query<{ object_key: string }>("SELECT object_key FROM files WHERE upload_session_id = $1", [init.uploadId]);
     const summary = await runCleanup({ triggeredBy: "script" });
     expect(summary.filesFound).toBeGreaterThan(0);
     expect(summary.filesDeleted).toBeGreaterThan(0);
     const deleted = await query<{ status: string }>("SELECT status FROM files WHERE upload_session_id = $1", [init.uploadId]);
     expect(deleted.rows.every((row) => row.status === "deleted")).toBe(true);
+    expect(await getStorage().headObject(object.rows[0].object_key)).toBeNull();
     const dashboard = await getDashboardData();
     expect(dashboard.stats.totalUploads).toBeGreaterThan(0);
     expect(dashboard.stats.totalDownloads).toBeGreaterThan(0);
     expect(dashboard.cleanup.lastRunAt).not.toBeNull();
     const audit = await listAudit({ page: 1, pageSize: 10 });
     expect(audit.total).toBeGreaterThan(0);
+  });
+
+  it("never deletes active objects and purges only old inactive metadata", async () => {
+    const active = await makeUpload([{ name: "active-cleanup.txt", body: Buffer.from("active") }]);
+    const activeKey = (
+      await query<{ object_key: string }>("SELECT object_key FROM files WHERE upload_session_id = $1", [active.init.uploadId])
+    ).rows[0].object_key;
+
+    const old = await makeUpload([{ name: "old-metadata.txt", body: Buffer.from("old") }]);
+    await markSessionDeleted(old.init.uploadId, superAdmin.id, "admin_delete", null);
+    await query(
+      `UPDATE upload_sessions SET deleted_at = now() - interval '31 days', expires_at = now() - interval '31 days' WHERE id = $1`,
+      [old.init.uploadId],
+    );
+    await query(
+      `UPDATE management_tokens SET expires_at = now() - interval '8 days', revoked_at = now() - interval '8 days'
+       WHERE upload_session_id = $1`,
+      [old.init.uploadId],
+    );
+    await query(
+      `UPDATE share_links SET status = 'revoked', revoked_at = now() - interval '31 days' WHERE upload_session_id = $1`,
+      [old.init.uploadId],
+    );
+    await query(
+      `INSERT INTO download_events (upload_session_id, kind, bytes, created_at)
+       VALUES ($1, 'file', 3, now() - interval '91 days')`,
+      [old.init.uploadId],
+    );
+    await query(
+      `UPDATE deletion_jobs SET completed_at = now() - interval '31 days' WHERE upload_session_id = $1`,
+      [old.init.uploadId],
+    );
+    await query(
+      `INSERT INTO cleanup_runs (status, triggered_by, started_at, finished_at)
+       VALUES ('completed', 'script', now() - interval '31 days', now() - interval '31 days')`,
+    );
+    const auditBefore = await query<{ count: string }>("SELECT count(*) FROM audit_logs");
+
+    const summary = await runCleanup({ triggeredBy: "script" });
+    expect(summary.sessionsPurged).toBeGreaterThanOrEqual(1);
+    expect(summary.managementTokensRemoved).toBeGreaterThanOrEqual(1);
+    expect(summary.downloadEventsRemoved).toBeGreaterThanOrEqual(1);
+    expect(summary.cleanupRunsRemoved).toBeGreaterThanOrEqual(1);
+    expect(await getStorage().headObject(activeKey)).not.toBeNull();
+    const remainingSession = await query("SELECT id FROM upload_sessions WHERE id = $1", [old.init.uploadId]);
+    expect(remainingSession.rows).toHaveLength(0);
+    const auditAfter = await query<{ count: string }>("SELECT count(*) FROM audit_logs");
+    expect(Number(auditAfter.rows[0].count)).toBeGreaterThanOrEqual(Number(auditBefore.rows[0].count));
+    await markSessionDeleted(active.init.uploadId, superAdmin.id, "admin_delete", null);
   });
 
   it("manages database-driven plans", async () => {

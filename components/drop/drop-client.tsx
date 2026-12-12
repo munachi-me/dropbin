@@ -600,8 +600,8 @@ export function DropClient({
   }
 
   return (
-    <div className="grid gap-10 lg:grid-cols-[1.5fr_0.7fr] lg:gap-12">
-      <div className="space-y-6">
+    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px] xl:gap-8">
+      <div className="space-y-5">
         <div className="flex items-end justify-between gap-3 border-b pb-3">
           <div>
             <p className="eyebrow">Queue</p>
@@ -630,12 +630,17 @@ export function DropClient({
             if (!busy && event.dataTransfer.files.length) addFiles(event.dataTransfer.files);
           }}
           className={cn(
-            "flex cursor-pointer flex-col gap-3 border border-dashed p-4 transition-colors sm:flex-row sm:items-center sm:p-5",
+            "relative flex cursor-pointer flex-col gap-3 overflow-hidden border border-dashed p-4 transition-colors sm:flex-row sm:items-center sm:p-5",
             dragging ? "border-primary bg-primary/5" : "hover:border-primary/60 hover:bg-muted/20",
             busy && "pointer-events-none opacity-60",
           )}
           aria-label="Add files to upload"
         >
+          {dragging ? (
+            <span className="pointer-events-none absolute inset-0 z-10 grid place-items-center bg-primary/10 text-sm font-semibold text-primary">
+              Release to add files
+            </span>
+          ) : null}
           <input
             ref={inputRef}
             type="file"
@@ -808,8 +813,8 @@ export function DropClient({
         </div>
       </div>
 
-      <aside className="space-y-6 lg:border-l lg:pl-8">
-        <div>
+      <aside className="space-y-5 xl:sticky xl:top-20 xl:self-start xl:border-l xl:pl-6">
+        <div className="border bg-card/60 p-4">
           <div className="flex items-center justify-between gap-3 border-b pb-3">
             <div>
               <p className="eyebrow">Settings</p>
@@ -884,7 +889,10 @@ export function DropClient({
                 <option key={hours} value={hours}>{hoursLabel(hours)}</option>
               ))}
             </select>
-            <p className="hint">The public link stops working at this time. Fixed after upload.</p>
+            <p className="hint">
+              Default {hoursLabel(activePlan.defaultExpirationHours)} · maximum {hoursLabel(activePlan.maxExpirationHours)}.
+              The public link stops working at this time. Fixed after upload.
+            </p>
           </div>
 
           <div className="mt-4 space-y-1.5">
@@ -980,7 +988,7 @@ export function DropClient({
           </p>
         </div>
 
-        <div className="border-t pt-4">
+        <div className="border bg-warning/5 p-4">
           <p className="flex items-center gap-1.5 text-xs font-semibold">
             <KeyRound className="size-3.5 text-warning" />
             Keep the private link
