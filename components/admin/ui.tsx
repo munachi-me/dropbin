@@ -149,7 +149,7 @@ export function Pagination({
             Previous
           </Link>
         ) : (
-          <span className="btn btn-secondary btn-sm pointer-events-none opacity-40">
+          <span className="btn btn-secondary btn-sm opacity-40" aria-disabled="true">
             <ChevronLeft className="size-3.5" />
             Previous
           </span>
@@ -163,7 +163,7 @@ export function Pagination({
             <ChevronRight className="size-3.5" />
           </Link>
         ) : (
-          <span className="btn btn-secondary btn-sm pointer-events-none opacity-40">
+          <span className="btn btn-secondary btn-sm opacity-40" aria-disabled="true">
             Next
             <ChevronRight className="size-3.5" />
           </span>

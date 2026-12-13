@@ -1,5 +1,5 @@
-import Link from "next/link";
-import { ArrowRight } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
+import { GITHUB_ISSUES_URL } from "@/lib/site-links";
 import { PageHero } from "@/components/site/page-hero";
 
 export const metadata = { title: "FAQ" };
@@ -66,10 +66,15 @@ export default function FaqPage() {
               </ul>
               <div className="mt-8 border-t pt-5">
                 <p className="text-sm font-medium">Still need an answer?</p>
-                <Link href="/contact" className="btn btn-secondary mt-3">
-                  Contact us
-                  <ArrowRight className="size-4" />
-                </Link>
+                <a
+                  href={GITHUB_ISSUES_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-secondary mt-3"
+                >
+                  Get help on GitHub
+                  <ArrowUpRight className="size-4" />
+                </a>
               </div>
             </div>
           </aside>

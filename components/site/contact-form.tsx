@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CheckCircle2, Send } from "lucide-react";
+import { CheckCircle2, Loader2, Send } from "lucide-react";
 import { useToast } from "@/components/ui/toast";
 
 export function ContactForm() {
@@ -89,8 +89,8 @@ export function ContactForm() {
         <textarea id="message" name="message" required minLength={10} maxLength={5000} className="textarea" rows={6} />
         <p className="hint">Do not include passwords, management links, or other secrets in this form.</p>
       </div>
-      <button type="submit" className="btn btn-primary" disabled={pending}>
-        <Send className="size-4" />
+      <button type="submit" className="btn btn-primary" disabled={pending} aria-busy={pending}>
+        {pending ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
         {pending ? "Sending…" : "Send message"}
       </button>
     </form>

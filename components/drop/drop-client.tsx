@@ -623,9 +623,10 @@ export function DropClient({
           className={cn(
             "relative flex cursor-pointer flex-col gap-3 overflow-hidden border border-dashed p-4 transition-colors sm:flex-row sm:items-center sm:p-5",
             dragging ? "border-primary bg-primary/5" : "hover:border-primary/60 hover:bg-muted/20",
-            busy && "pointer-events-none opacity-60",
+            busy && "cursor-not-allowed opacity-60",
           )}
           aria-label="Add files to upload"
+          aria-disabled={busy}
         >
           {dragging ? (
             <span className="pointer-events-none absolute inset-0 z-10 grid place-items-center bg-primary/10 text-sm font-semibold text-primary">

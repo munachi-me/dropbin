@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   ArrowUpRight,
   CreditCard,
+  Files,
   FolderOpen,
   LayoutDashboard,
   LogOut,
@@ -16,9 +17,7 @@ import {
   ShieldCheck,
   Trash2,
   UploadCloud,
-  UserCircle,
   Users,
-  Files,
   X,
 } from "lucide-react";
 import { Logo } from "@/components/logo";
@@ -61,20 +60,35 @@ export function AdminShell({ admin, children }: { admin: AdminUser; children: Re
   const [open, setOpen] = useState(false);
   const current = allItems.find((item) => (item.href === "/admin" ? pathname === "/admin" : pathname.startsWith(item.href)));
 
+  useEffect(() => {
+    if (!open) return;
+    const previousOverflow = document.body.style.overflow;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [open]);
+
   async function logout() {
     await fetch("/api/admin/auth/logout", { method: "POST" }).catch(() => undefined);
     window.location.href = "/admin/login";
   }
 
   return (
-    <div className="min-h-dvh bg-muted/20 lg:grid lg:grid-cols-[232px_1fr]">
+    <div className="h-dvh overflow-hidden bg-muted/20 lg:grid lg:grid-cols-[232px_1fr]">
       <aside
+        id="admin-navigation"
         className={cn(
-          "fixed inset-y-0 left-0 z-50 flex w-60 flex-col bg-sidebar text-sidebar-foreground transition-transform lg:static lg:w-auto lg:translate-x-0",
-          open ? "translate-x-0" : "-translate-x-full",
+          "fixed inset-y-0 left-0 z-50 flex h-dvh w-60 flex-col bg-sidebar text-sidebar-foreground transition-transform lg:static lg:h-dvh lg:w-auto lg:translate-x-0",
+          open ? "translate-x-0" : "-translate-x-full max-lg:invisible",
         )}
       >
-        <div className="flex h-16 items-center justify-between border-b border-sidebar-border px-4">
+        <div className="flex h-16 shrink-0 items-center justify-between border-b border-sidebar-border px-4">
           <Logo href="/admin" inverted className="min-w-0" />
           <button
             type="button"
@@ -86,13 +100,13 @@ export function AdminShell({ admin, children }: { admin: AdminUser; children: Re
           </button>
         </div>
 
-        <div className="border-b border-sidebar-border px-4 py-3">
+        <div className="shrink-0 border-b border-sidebar-border px-4 py-3">
           <p className="text-[9px] uppercase tracking-[0.18em] text-sidebar-muted">Operations</p>
           <p className="mt-1 truncate text-sm font-medium">{admin.displayName ?? admin.username}</p>
           <p className="truncate text-[11px] text-sidebar-muted">{admin.role.name}</p>
         </div>
 
-        <nav className="flex-1 overflow-y-auto px-2 py-4" aria-label="Admin navigation">
+        <nav className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-4" aria-label="Admin navigation">
           {groups.map((group) => {
             const visible = group.items.filter((item) => admin.permissions.includes(item.permission));
             if (visible.length === 0) return null;
@@ -121,12 +135,8 @@ export function AdminShell({ admin, children }: { admin: AdminUser; children: Re
           })}
         </nav>
 
-        <div className="border-t border-sidebar-border p-2">
-          <Link href="/admin/profile" onClick={() => setOpen(false)} className={cn("admin-link", pathname.startsWith("/admin/profile") ? "admin-link-active" : "admin-link-idle")}>
-            <UserCircle className="size-4" />
-            My account
-          </Link>
-          <Link href="/" className="admin-link admin-link-idle">
+        <div className="shrink-0 border-t border-sidebar-border p-2">
+          <Link href="/" onClick={() => setOpen(false)} className="admin-link admin-link-idle">
             <ArrowUpRight className="size-4" />
             View public site
           </Link>
@@ -141,22 +151,30 @@ export function AdminShell({ admin, children }: { admin: AdminUser; children: Re
         </div>
       </aside>
 
-      {open ? <div className="fixed inset-0 z-40 bg-black/50 lg:hidden" onClick={() => setOpen(false)} aria-hidden /> : null}
+      {open ? (
+        <div
+          className="fixed inset-0 z-40 bg-black/50 lg:hidden"
+          onClick={() => setOpen(false)}
+          aria-hidden="true"
+        />
+      ) : null}
 
-      <div className="flex min-w-0 flex-col">
-        <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b bg-background px-4 sm:px-6">
+      <div className="flex h-dvh min-w-0 flex-col overflow-hidden">
+        <header className="z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b bg-background px-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-2">
             <button
               type="button"
               onClick={() => setOpen(true)}
               className="grid size-8 place-items-center rounded-[3px] text-muted-foreground hover:bg-muted hover:text-foreground lg:hidden"
               aria-label="Open navigation"
+              aria-expanded={open}
+              aria-controls="admin-navigation"
             >
               <Menu className="size-5" />
             </button>
             <span className="mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">Admin</span>
             <span className="text-muted-foreground">/</span>
-            <span className="truncate text-xs font-medium">{current?.label ?? "Account"}</span>
+            <span className="truncate text-xs font-medium">{current?.label ?? "Overview"}</span>
           </div>
           <div className="flex items-center gap-1.5">
             <span className="hidden items-center gap-1.5 text-[11px] text-muted-foreground sm:flex">
@@ -166,7 +184,7 @@ export function AdminShell({ admin, children }: { admin: AdminUser; children: Re
             <ThemeToggle />
           </div>
         </header>
-        <main className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8">{children}</main>
+        <main className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6 lg:p-8">{children}</main>
       </div>
     </div>
   );

@@ -119,6 +119,15 @@ run("HTTP application", () => {
     const og = await fetch(`${BASE}/brand/dropbin-og.png`);
     expect(og.status).toBe(200);
     expect(og.headers.get("content-type")).toContain("image/png");
+
+    const contact = await fetch(`${BASE}/contact`);
+    const contactHtml = await contact.text();
+    expect(contact.status).toBe(200);
+    expect(contactHtml).not.toContain("support@dropbin");
+    expect(contactHtml).toContain("https://github.com/munachi-me/dropbin/issues");
+    expect(contactHtml).toContain("Get help on GitHub");
+    const footer = await fetch(`${BASE}/`);
+    expect(await footer.text()).toContain("https://github.com/munachi-me/dropbin/issues");
   });
 
   it("requires the cleanup secret and is idempotent", async () => {
@@ -372,6 +381,21 @@ run("HTTP application", () => {
 
     const dashboard = await fetch(`${BASE}/admin`, { headers: { cookie } });
     expect(dashboard.status).toBe(200);
+    const dashboardHtml = await dashboard.text();
+    expect(dashboardHtml).not.toContain("Bootstrap Admin");
+    expect(dashboardHtml).not.toContain("Bootstrap Super Admin");
+    expect(dashboardHtml).not.toContain("My account");
+    expect(dashboardHtml).not.toContain("/admin/profile");
+    expect(dashboardHtml).toContain("/admin/settings");
+    expect(dashboardHtml).toContain("h-dvh");
+    const settingsPage = await fetch(`${BASE}/admin/settings`, { headers: { cookie } });
+    expect(settingsPage.status).toBe(200);
+    expect(await settingsPage.text()).toContain("Platform settings");
+    const profilePage = await fetch(`${BASE}/admin/profile`, { headers: { cookie } });
+    expect(profilePage.status).toBe(404);
+    const me = await request("/api/admin/auth/me", { headers: { cookie } });
+    expect(me.status).toBe(200);
+    expect(JSON.stringify(me.data)).not.toContain("isBootstrap");
     const files = await request("/api/admin/files?status=all&page=1&pageSize=50", { headers: { cookie } });
     expect(files.status).toBe(200);
     expect(files.data.files.length).toBeGreaterThan(0);
@@ -398,6 +422,9 @@ run("HTTP application", () => {
   });
 
   it("protects admin pages and APIs from unauthenticated access", async () => {
+    const loginPage = await fetch(`${BASE}/admin/login`);
+    expect(loginPage.status).toBe(200);
+    expect(await loginPage.text()).not.toContain("Bootstrap Admin");
     const adminPage = await fetch(`${BASE}/admin`, { redirect: "manual" });
     expect([200, 307, 302, 303, 308]).toContain(adminPage.status);
     if (adminPage.status === 200) {

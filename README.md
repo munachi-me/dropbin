@@ -13,11 +13,12 @@ The application is built with Next.js App Router, TypeScript, Neon PostgreSQL an
   - `/manage/[token]` for the private uploader management page.
 - Public download pages with file details, password entry when required, expiry and download-limit information, individual downloads, collection ZIP downloads and download-all.
 - Private management that can delete one or many files and add files to an existing collection. Original settings cannot be changed after completion.
-- Separate `/admin` application with bootstrap super-admin, additional administrators, roles, permissions, audit history, global file and collection management, deletion retry and cleanup monitoring.
+- Separate `/admin` application with initial super-admin, additional administrators, roles, permissions, audit history, global file and collection management, deletion retry and cleanup monitoring.
 - Database-driven plans, entitlements, public pricing, platform settings and contact messages.
 - Server-side enforcement of expiry, download limits, passwords, file sizes, MIME types, plan limits and permissions.
 - Public site pages: `/`, `/features`, `/how-it-works`, `/pricing`, `/faq`, `/contact`, `/privacy`, `/terms` and `/drop`.
 - A branded workspace shell for guest upload, share and management pages, with responsive navigation, light and dark themes, toasts, confirmations, loading states, empty states and error states.
+- A dedicated admin shell with a sticky sidebar, independently scrolling content, a responsive mobile drawer, a post-login transition screen and route-level loading skeletons. Public support links point to GitHub issues instead of an unmonitored email address.
 - Brand assets, web manifest and Open Graph metadata for the DropBin identity.
 
 Paid checkout is intentionally not implemented. Plans are configurable and the entitlement layer is ready for a future payment provider.
@@ -89,7 +90,7 @@ npm run storage:setup
 npm run dev
 ```
 
-`npm run db:setup` applies every file in `migrations/` and then seeds roles, permissions, the default plans, platform settings and the bootstrap super-admin. It is safe to run more than once.
+`npm run db:setup` applies every file in `migrations/` and then seeds roles, permissions, the default plans, platform settings and the initial super-admin. It is safe to run more than once.
 
 Operational checks: `npm run storage:check` verifies the bucket and CORS, `npm run db:diagnose` reports guest-plan availability, and `npm run db:repair-guest` restores the default Free guest plan if it was disabled without overwriting its limits.
 
@@ -115,11 +116,11 @@ ADMIN_PASSWORD=change-this-to-a-strong-password
 ADMIN_SESSION_SECRET=replace-with-at-least-32-random-characters
 ```
 
-## Admin bootstrap
+## Initial administrator provisioning
 
 1. Set `CRON_SECRET`, `ADMIN_USERNAME`, `ADMIN_PASSWORD` and `ADMIN_SESSION_SECRET`.
 2. Run `npm run db:seed` (or `npm run db:setup`).
-3. Sign in at `/admin/login` with the configured username and password. The bootstrap credentials initialize the first account; changing `ADMIN_PASSWORD` later does not rewrite the stored hash. Use the account page or another super-admin to rotate it.
+3. Sign in at `/admin/login` with the configured username and password. These credentials initialize the first account; changing `ADMIN_PASSWORD` later does not rewrite the stored hash. Use the Administrators page or another super-admin to rotate it.
 
 The password is hashed with scrypt before it is written to PostgreSQL. The plaintext password is never stored, logged, returned by an API or exposed to browser code. `CRON_SECRET` authenticates the cleanup endpoint and keys non-admin IP hashes. `ADMIN_SESSION_SECRET` is used only to sign HTTP-only admin session cookies. Both must be at least 32 characters and must be different values.
 
@@ -282,7 +283,7 @@ npm run build
 
 The complete suite is 45 tests: 35 service/integration tests and 10 HTTP tests. The HTTP tests require a running server and are skipped when `DROPBIN_TEST_BASE_URL` is unset.
 
-The suites were executed in this environment against a local PostgreSQL 17 test database and a local S3-compatible test server (moto) using a separate `dropbin-test` bucket. The final run reported 45 passing tests, and the production build completed successfully. The service suite covers single and multiple uploads, collections, aborted uploads, failed-completion retry, invalid/oversized files, unique and invalid tokens, canonical production URL generation, password-protected metadata hiding and unlock tokens, expiry before cleanup, download-limit concurrency, password-attempt rate limiting, missing collection objects, Unicode filenames, expired/revoked tombstones, guest deletion, adding files while preserving links/settings and management lifetime, empty-collection recovery, expired management tokens, upload expiry invalidating management, admin login failures, administrator creation/suspension/removal, last-super-admin protection, global file/upload/collection administration, failed storage deletion and retry, cleanup, dashboard metrics, audit records and plan management. The HTTP suite covers the public pages, cleanup authorization and idempotency, upload init/complete, share pages, PDF/PNG/ZIP/Unicode downloads, expired and revoked states, password locking and unlock-token downloads, management link separation, immutable settings attempts, collection add/delete, public-link revocation, admin login, global listing, admin deletion, logout and unauthenticated access.
+The suites were executed in this environment against a local PostgreSQL 17 test database and a local S3-compatible test server (moto) using a separate `dropbin-test` bucket. The final run reported 45 passing tests, and the production build completed successfully. The service suite covers single and multiple uploads, collections, aborted uploads, failed-completion retry, invalid/oversized files, unique and invalid tokens, canonical production URL generation, password-protected metadata hiding and unlock tokens, expiry before cleanup, download-limit concurrency, password-attempt rate limiting, missing collection objects, Unicode filenames, expired/revoked tombstones, guest deletion, adding files while preserving links/settings and management lifetime, empty-collection recovery, expired management tokens, upload expiry invalidating management, admin login failures, administrator creation/suspension/removal, last-super-admin protection, global file/upload/collection administration, failed storage deletion and retry, cleanup, dashboard metrics, audit records and plan management. The HTTP suite covers the public pages, GitHub support links, cleanup authorization and idempotency, upload init/complete, share pages, PDF/PNG/ZIP/Unicode downloads, expired and revoked states, password locking and unlock-token downloads, management link separation, immutable settings attempts, collection add/delete, public-link revocation, admin login, sticky admin layout classes, global listing, admin deletion, logout, removal of personal profile routes and unauthenticated access.
 
 To run the HTTP suite locally:
 
@@ -299,7 +300,7 @@ TEST_DATABASE_URL=postgres://dropbin:dropbin@localhost:5432/dropbin_test \
 TEST_S3_BUCKET=dropbin-test npx vitest run tests/http.test.ts
 ```
 
-Create the test database and bucket first, apply migrations with `DATABASE_URL=... npm run db:migrate`, and ensure the test server uses the same `CRON_SECRET`, admin bootstrap credentials and S3 endpoint as the test process. `tests/setup-env.ts` defaults the service suite to `localhost:5432/dropbin_test` and `dropbin-test` when the `TEST_*` variables are not set.
+Create the test database and bucket first, apply migrations with `DATABASE_URL=... npm run db:migrate`, and ensure the test server uses the same `CRON_SECRET`, initial admin credentials and S3 endpoint as the test process. `tests/setup-env.ts` defaults the service suite to `localhost:5432/dropbin_test` and `dropbin-test` when the `TEST_*` variables are not set.
 
 ## Deployment
 

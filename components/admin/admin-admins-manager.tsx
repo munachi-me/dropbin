@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertCircle, History, Pencil, Plus, ShieldCheck, Trash2, UserCheck, UserX, X } from "lucide-react";
+import { AlertCircle, History, Loader2, Pencil, Plus, ShieldCheck, Trash2, UserCheck, UserX, X } from "lucide-react";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { StatusBadge } from "@/components/admin/ui";
 import { useToast } from "@/components/ui/toast";
@@ -116,7 +116,6 @@ export function AdminAdminsManager({
                   </td>
                   <td className="px-4 py-3 text-xs">
                     {admin.role.name}
-                    {admin.isBootstrap ? <span className="ml-1 badge badge-primary">bootstrap</span> : null}
                   </td>
                   <td className="px-4 py-3"><StatusBadge status={admin.status} /></td>
                   <td className="whitespace-nowrap px-4 py-3 text-xs">{admin.lastLoginAt ? formatDate(admin.lastLoginAt) : "Never"}</td>
@@ -344,7 +343,8 @@ function AdminEditor({
           </div>
           <div className="flex justify-end gap-2">
             <button type="button" onClick={onClose} className="btn btn-secondary">Cancel</button>
-            <button type="submit" disabled={pending} className="btn btn-primary">
+            <button type="submit" disabled={pending} className="btn btn-primary" aria-busy={pending}>
+              {pending ? <Loader2 className="size-4 animate-spin" /> : null}
               {pending ? "Saving…" : mode === "create" ? "Create administrator" : "Save changes"}
             </button>
           </div>

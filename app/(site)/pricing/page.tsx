@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, ArrowUpRight } from "lucide-react";
+import { GITHUB_ISSUES_URL } from "@/lib/site-links";
 import { PageHero } from "@/components/site/page-hero";
 import { PlanCard } from "@/components/site/plan-card";
 import { listPublicPlans } from "@/lib/services/plans";
@@ -40,12 +41,15 @@ export default async function PricingPage() {
             <p className="eyebrow">Plans unavailable</p>
             <h2 className="mt-2 text-lg font-semibold">The plan records could not be loaded.</h2>
             <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-              The upload service may also be unavailable. Try again shortly, or contact the operator if the problem
+              The upload service may also be unavailable. Try again shortly, or report the problem on GitHub if it
               continues.
             </p>
             <div className="mt-5 flex gap-2">
               <Link href="/pricing" className="btn btn-primary">Try again</Link>
-              <Link href="/contact" className="btn btn-secondary">Contact</Link>
+              <a href={GITHUB_ISSUES_URL} target="_blank" rel="noopener noreferrer" className="btn btn-secondary">
+                GitHub
+                <ArrowUpRight className="size-3.5" />
+              </a>
             </div>
           </div>
         ) : plans.length === 0 ? (
@@ -53,9 +57,12 @@ export default async function PricingPage() {
             <p className="eyebrow">No public plans</p>
             <h2 className="mt-2 text-lg font-semibold">The operator has not published a plan yet.</h2>
             <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-              Guest uploads require an eligible free plan. Check back later or contact the operator.
+              Guest uploads require an eligible free plan. Check back later or ask on GitHub.
             </p>
-            <Link href="/contact" className="btn btn-secondary mt-5">Contact the operator</Link>
+            <a href={GITHUB_ISSUES_URL} target="_blank" rel="noopener noreferrer" className="btn btn-secondary mt-5">
+              Ask on GitHub
+              <ArrowUpRight className="size-3.5" />
+            </a>
           </div>
         ) : (
           <>
@@ -99,8 +106,7 @@ export default async function PricingPage() {
                     <h2 className="display mt-3 text-3xl sm:text-4xl">Plans for larger handoffs.</h2>
                   </div>
                   <p className="max-w-md text-sm leading-relaxed text-muted-foreground">
-                    Paid checkout is not implemented. Use the contact form to ask the operator about access; no payment is
-                    collected on this site.
+                    Paid checkout is not implemented. Ask about access on GitHub; no payment is collected on this site.
                   </p>
                 </div>
                 <div className="mt-8 grid gap-4 md:grid-cols-2 lg:grid-cols-3">

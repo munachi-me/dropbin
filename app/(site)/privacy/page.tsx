@@ -27,7 +27,7 @@ const sections = [
   {
     title: "Administrator accounts",
     body: [
-      "Administrators have usernames, securely hashed passwords, roles, permissions, status, and audit history. Admin sessions use HTTP-only cookies with a server-side session record and an expiration time. The bootstrap administrator is created from environment variables and the password is hashed before it is persisted.",
+      "Administrators have usernames, securely hashed passwords, roles, permissions, status, and audit history. Admin sessions use HTTP-only cookies with a server-side session record and an expiration time. The initial administrator is provisioned from environment variables, and the password is hashed before it is persisted.",
       "Administrative actions such as deletions, link revocations, plan changes, and settings changes are recorded in an audit log with the acting administrator, target, metadata, and a hash of the IP address.",
     ],
   },
@@ -53,7 +53,7 @@ const sections = [
   {
     title: "Contact",
     body: [
-      "Privacy questions can be sent through the contact page. Use the address configured by the deployment administrator for direct email contact.",
+      "Privacy questions can be sent through the contact page or the public GitHub issue tracker at github.com/munachi-me/dropbin/issues.",
     ],
   },
 ];

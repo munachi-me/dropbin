@@ -223,7 +223,6 @@ async function runBootstrap(): Promise<void> {
       [SETTING_KEYS.managementLinkTtlHours, DEFAULT_PLATFORM_SETTINGS.managementLinkTtlHours],
       [SETTING_KEYS.cleanupBatchSize, DEFAULT_PLATFORM_SETTINGS.cleanupBatchSize],
       [SETTING_KEYS.blockedExtensions, DEFAULT_PLATFORM_SETTINGS.blockedExtensions],
-      [SETTING_KEYS.siteContactEmail, DEFAULT_PLATFORM_SETTINGS.siteContactEmail],
     ];
     for (const [key, value] of settings) {
       await client.query(
@@ -241,7 +240,7 @@ async function runBootstrap(): Promise<void> {
       await client.query(
         `INSERT INTO admins (username, display_name, password_hash, role_id, status, is_bootstrap, password_changed_at)
          VALUES ($1, $2, $3, $4, 'active', true, now())`,
-        [env.ADMIN_USERNAME.toLowerCase(), "Bootstrap Super Admin", passwordHash, superAdminRole],
+        [env.ADMIN_USERNAME.toLowerCase(), "Super Admin", passwordHash, superAdminRole],
       );
     } else if (env.ADMIN_USERNAME) {
       const superAdminRole = roleIds.get("super_admin");
@@ -254,6 +253,12 @@ async function runBootstrap(): Promise<void> {
         );
       }
     }
+
+    await client.query(
+      `UPDATE admins
+       SET display_name = 'Super Admin'
+       WHERE is_bootstrap = true AND display_name = 'Bootstrap Super Admin'`,
+    );
 
     await client.query(
       `INSERT INTO platform_settings (key, value, updated_at)

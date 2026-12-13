@@ -610,8 +610,9 @@ export function ManageClient({
                     className={cn(
                       "grid cursor-pointer place-items-center rounded-[3px] border border-dashed p-6 text-center transition-colors",
                       dragging ? "border-primary bg-primary/5" : "hover:border-primary/50 hover:bg-muted/30",
-                      addBusy && "pointer-events-none opacity-70",
+                      addBusy && "cursor-not-allowed opacity-70",
                     )}
+                    aria-disabled={addBusy}
                   >
                     <input
                       ref={addInputRef}

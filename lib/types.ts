@@ -6,7 +6,6 @@ export interface AdminUser {
   displayName: string | null;
   role: { id: string; slug: RoleSlug | string; name: string };
   permissions: string[];
-  isBootstrap: boolean;
   status: "active" | "suspended";
   lastLoginAt: string | null;
   createdAt: string;

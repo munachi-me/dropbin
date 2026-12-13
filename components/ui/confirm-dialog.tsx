@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { AlertTriangle, X } from "lucide-react";
+import { AlertTriangle, Loader2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export function ConfirmDialog({
@@ -86,6 +86,7 @@ export function ConfirmDialog({
             onClick={() => void onConfirm()}
             disabled={pending}
           >
+            {pending ? <Loader2 className="size-4 animate-spin" /> : null}
             {pending ? "Working…" : confirmLabel}
           </button>
         </div>

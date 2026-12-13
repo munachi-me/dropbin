@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertCircle, Save } from "lucide-react";
+import { AlertCircle, Loader2, Save } from "lucide-react";
 import { useToast } from "@/components/ui/toast";
 import type { PlatformSettings } from "@/lib/services/settings";
 
@@ -18,7 +18,6 @@ export function AdminSettingsForm({
   const [managementLinkTtlHours, setManagementLinkTtlHours] = useState(String(settings.managementLinkTtlHours));
   const [cleanupBatchSize, setCleanupBatchSize] = useState(String(settings.cleanupBatchSize));
   const [blockedExtensions, setBlockedExtensions] = useState(settings.blockedExtensions.join(", "));
-  const [siteContactEmail, setSiteContactEmail] = useState(settings.siteContactEmail);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -34,7 +33,6 @@ export function AdminSettingsForm({
           managementLinkTtlHours: Number(managementLinkTtlHours),
           cleanupBatchSize: Number(cleanupBatchSize),
           blockedExtensions: blockedExtensions.split(",").map((value) => value.trim()).filter(Boolean),
-          siteContactEmail,
         }),
       });
       const body = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
@@ -116,26 +114,9 @@ export function AdminSettingsForm({
         </div>
       </section>
 
-      <section className="border p-5">
-        <h2 className="text-sm font-semibold">Contact address</h2>
-        <div className="mt-4 space-y-1.5">
-          <label htmlFor="contact-email" className="label">Public contact email</label>
-          <input
-            id="contact-email"
-            type="email"
-            className="input"
-            value={siteContactEmail}
-            onChange={(event) => setSiteContactEmail(event.target.value)}
-            disabled={!canManage}
-            required
-          />
-          <p className="hint">Shown on the contact page and used as the reply-to address for the operator.</p>
-        </div>
-      </section>
-
       {canManage ? (
-        <button type="submit" disabled={pending} className="btn btn-primary">
-          <Save className="size-4" />
+        <button type="submit" disabled={pending} className="btn btn-primary" aria-busy={pending}>
+          {pending ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
           {pending ? "Saving…" : "Save settings"}
         </button>
       ) : (

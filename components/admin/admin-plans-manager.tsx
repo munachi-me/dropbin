@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertCircle, CheckCircle2, CreditCard, Pencil, Plus, RefreshCw, ShieldAlert, Trash2, X } from "lucide-react";
+import { AlertCircle, CheckCircle2, CreditCard, Loader2, Pencil, Plus, RefreshCw, ShieldAlert, Trash2, X } from "lucide-react";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useToast } from "@/components/ui/toast";
 import { formatBytes, hoursLabel } from "@/lib/utils";
@@ -525,7 +525,8 @@ function PlanEditor({
             <button type="button" onClick={onClose} className="btn btn-secondary">
               Cancel
             </button>
-            <button type="submit" disabled={pending} className="btn btn-primary">
+            <button type="submit" disabled={pending} className="btn btn-primary" aria-busy={pending}>
+              {pending ? <Loader2 className="size-4 animate-spin" /> : null}
               {pending ? "Saving…" : plan ? "Save changes" : "Create plan"}
             </button>
           </div>

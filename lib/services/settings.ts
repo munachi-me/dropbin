@@ -9,7 +9,6 @@ export interface PlatformSettings {
   managementLinkTtlHours: number;
   cleanupBatchSize: number;
   blockedExtensions: string[];
-  siteContactEmail: string;
   lastCleanup: {
     runId: string;
     status: string;
@@ -40,14 +39,12 @@ export const DEFAULT_PLATFORM_SETTINGS: Omit<PlatformSettings, "lastCleanup"> = 
     "cpl",
     "jar",
   ],
-  siteContactEmail: "support@dropbin.app",
 };
 
 export const SETTING_KEYS = {
   managementLinkTtlHours: "management_link_ttl_hours",
   cleanupBatchSize: "cleanup_batch_size",
   blockedExtensions: "blocked_extensions",
-  siteContactEmail: "site_contact_email",
   lastCleanup: "last_cleanup",
 } as const;
 
@@ -62,17 +59,12 @@ export async function getSettings(): Promise<PlatformSettings> {
     managementLinkTtlHours: numberValue(map.get(SETTING_KEYS.managementLinkTtlHours), DEFAULT_PLATFORM_SETTINGS.managementLinkTtlHours),
     cleanupBatchSize: numberValue(map.get(SETTING_KEYS.cleanupBatchSize), DEFAULT_PLATFORM_SETTINGS.cleanupBatchSize),
     blockedExtensions: arrayValue(map.get(SETTING_KEYS.blockedExtensions), DEFAULT_PLATFORM_SETTINGS.blockedExtensions),
-    siteContactEmail: stringValue(map.get(SETTING_KEYS.siteContactEmail), DEFAULT_PLATFORM_SETTINGS.siteContactEmail),
     lastCleanup: last ?? null,
   };
 }
 
 function numberValue(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
-}
-
-function stringValue(value: unknown, fallback: string): string {
-  return typeof value === "string" ? value : fallback;
 }
 
 function arrayValue(value: unknown, fallback: string[]): string[] {
@@ -88,7 +80,6 @@ export async function updateSettings(
     [SETTING_KEYS.managementLinkTtlHours, input.managementLinkTtlHours],
     [SETTING_KEYS.cleanupBatchSize, input.cleanupBatchSize],
     [SETTING_KEYS.blockedExtensions, input.blockedExtensions.map((ext) => ext.toLowerCase().replace(/^\./, ""))],
-    [SETTING_KEYS.siteContactEmail, input.siteContactEmail],
   ];
   for (const [key, value] of entries) {
     await query(
@@ -106,7 +97,6 @@ export async function updateSettings(
       managementLinkTtlHours: input.managementLinkTtlHours,
       cleanupBatchSize: input.cleanupBatchSize,
       blockedExtensions: input.blockedExtensions,
-      siteContactEmail: input.siteContactEmail,
     },
     ipHash,
   });

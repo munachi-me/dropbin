@@ -1,44 +1,52 @@
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Github } from "lucide-react";
 import { PageHero } from "@/components/site/page-hero";
 import { ContactForm } from "@/components/site/contact-form";
-import { getSettings } from "@/lib/services/settings";
+import { GITHUB_ISSUES_URL, GITHUB_REPOSITORY_URL } from "@/lib/site-links";
 
-export const dynamic = "force-dynamic";
 export const metadata = { title: "Contact" };
 
-export default async function ContactPage() {
-  let email = "support@dropbin.local";
-  try {
-    email = (await getSettings()).siteContactEmail;
-  } catch {
-    // Keep the fallback address if settings cannot be read.
-  }
-
+export default function ContactPage() {
   return (
     <>
       <PageHero
         eyebrow="Contact"
         title="Talk to the people running DropBin."
-        description="Questions about plans, access, or an upload that needs attention? Send a message. Do not include passwords, private management links, or file contents."
+        description="Report a bug, ask about a plan, or request a feature on GitHub. You can also send a message to the platform administrators below. Do not include passwords, private management links, or file contents."
       />
       <div className="container-wide py-12 sm:py-16">
         <div className="grid gap-10 lg:grid-cols-[0.55fr_1fr] lg:gap-16">
           <div>
-            <p className="eyebrow">Direct</p>
-            <h2 className="mt-3 text-xl font-semibold tracking-tight">Email the operator</h2>
+            <p className="eyebrow">GitHub</p>
+            <h2 className="mt-3 text-xl font-semibold tracking-tight">Get help on GitHub</h2>
             <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-              The address is configured by the platform administrator.
+              The DropBin repository is public. Open an issue for bugs, access questions, or feature requests.
             </p>
-            <a href={`mailto:${email}`} className="mt-4 inline-block break-all border-b border-primary pb-0.5 text-sm font-medium">
-              {email}
+            <a
+              href={GITHUB_ISSUES_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-primary mt-4"
+            >
+              <Github className="size-4" />
+              Open an issue
+              <ArrowUpRight className="size-3.5" />
+            </a>
+            <a
+              href={GITHUB_REPOSITORY_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-3 inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
+            >
+              View the repository
+              <ArrowUpRight className="size-3.5" />
             </a>
 
             <div className="mt-8 divide-y border-y">
               {[
                 ["What to include", "The page you were using, what you expected, and the approximate time of the issue."],
-                ["What not to send", "Passwords, private management tokens, or file contents. The form is not a secure file channel."],
-                ["Privacy", "Messages are stored in the application database for administrators to review. The form is rate limited."],
+                ["What not to send", "Passwords, private management tokens, or file contents. GitHub issues and this form are not secure file channels."],
+                ["Privacy", "Messages submitted through the form are stored in the application database for administrators to review. The form is rate limited."],
               ].map(([title, text]) => (
                 <div key={title} className="py-4">
                   <h3 className="text-sm font-medium">{title}</h3>
@@ -52,7 +60,14 @@ export default async function ContactPage() {
               <ArrowRight className="size-3.5" />
             </Link>
           </div>
-          <ContactForm />
+          <div>
+            <div className="mb-4">
+              <p className="eyebrow">Platform form</p>
+              <h2 className="mt-2 text-lg font-semibold">Send a message to administrators</h2>
+              <p className="mt-1 text-sm text-muted-foreground">Use this form for private operational questions that do not belong in a public issue.</p>
+            </div>
+            <ContactForm />
+          </div>
         </div>
       </div>
     </>

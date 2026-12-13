@@ -137,17 +137,6 @@ export const settingsSchema = z.object({
   managementLinkTtlHours: z.coerce.number().int().min(1).max(720),
   cleanupBatchSize: z.coerce.number().int().min(1).max(500),
   blockedExtensions: z.array(z.string().trim().min(1).max(20)).max(100),
-  siteContactEmail: z.string().trim().email(),
-});
-
-export const changePasswordSchema = z.object({
-  currentPassword: z.string().min(1).max(200),
-  newPassword: z
-    .string()
-    .min(12, "Password must be at least 12 characters")
-    .max(200)
-    .regex(/[A-Za-z]/, "Password must include a letter")
-    .regex(/[0-9]/, "Password must include a number"),
 });
 
 export const contactSchema = z.object({

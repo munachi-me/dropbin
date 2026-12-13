@@ -32,13 +32,14 @@ interface AdminRow {
   role_slug: string;
   role_name: string;
   status: "active" | "suspended";
-  is_bootstrap: boolean;
   last_login_at: Date | null;
   created_at: Date;
 }
 
-const ADMIN_SELECT = `a.id, a.username, a.display_name, a.password_hash, a.role_id,
-  r.slug AS role_slug, r.name AS role_name, a.status, a.is_bootstrap, a.last_login_at, a.created_at
+const ADMIN_SELECT = `a.id, a.username,
+  CASE WHEN a.is_bootstrap AND a.display_name = 'Bootstrap Super Admin' THEN 'Super Admin' ELSE a.display_name END AS display_name,
+  a.password_hash, a.role_id,
+  r.slug AS role_slug, r.name AS role_name, a.status, a.last_login_at, a.created_at
   FROM admins a JOIN roles r ON r.id = a.role_id`;
 
 async function permissionsForRole(roleId: string, roleSlug: string): Promise<string[]> {
@@ -59,7 +60,6 @@ function toAdminUser(row: AdminRow, permissions: string[]): AdminUser {
     displayName: row.display_name,
     role: { id: row.role_id, slug: row.role_slug, name: row.role_name },
     permissions,
-    isBootstrap: row.is_bootstrap,
     status: row.status,
     lastLoginAt: row.last_login_at?.toISOString() ?? null,
     createdAt: row.created_at.toISOString(),
@@ -175,8 +175,10 @@ export async function getCurrentAdmin(): Promise<AdminUser | null> {
   if (!verifySessionSignature(sessionId, signature)) return null;
 
   const result = await query<AdminRow & { expires_at: Date; revoked_at: Date | null }>(
-    `SELECT a.id, a.username, a.display_name, a.password_hash, a.role_id,
-       r.slug AS role_slug, r.name AS role_name, a.status, a.is_bootstrap, a.last_login_at, a.created_at,
+    `SELECT a.id, a.username,
+       CASE WHEN a.is_bootstrap AND a.display_name = 'Bootstrap Super Admin' THEN 'Super Admin' ELSE a.display_name END AS display_name,
+       a.password_hash, a.role_id,
+       r.slug AS role_slug, r.name AS role_name, a.status, a.last_login_at, a.created_at,
        s.expires_at, s.revoked_at
      FROM admin_sessions s JOIN admins a ON a.id = s.admin_id JOIN roles r ON r.id = a.role_id
      WHERE s.token_hash = $1`,
@@ -377,22 +379,6 @@ export async function deleteAdmin(targetId: string, actor: AdminUser, ipHash: st
     targetId,
     ipHash,
   });
-}
-
-export async function changeOwnPassword(
-  adminId: string,
-  currentPassword: string,
-  newPassword: string,
-  ipHash: string | null,
-): Promise<void> {
-  const result = await query<{ password_hash: string }>("SELECT password_hash FROM admins WHERE id = $1", [adminId]);
-  if (!result.rows[0] || !(await verifyPassword(currentPassword, result.rows[0].password_hash))) {
-    throw Errors.unauthorized("Current password is incorrect.");
-  }
-  const hash = await hashPassword(newPassword);
-  await query("UPDATE admins SET password_hash = $1, password_changed_at = now() WHERE id = $2", [hash, adminId]);
-  await query("UPDATE admin_sessions SET revoked_at = now() WHERE admin_id = $1 AND revoked_at IS NULL", [adminId]);
-  await recordAudit({ adminId, action: "admin.password_changed", targetType: "admin", targetId: adminId, ipHash });
 }
 
 export async function getAdminActivity(adminId: string, limit = 20) {

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Logo } from "@/components/logo";
+import { GITHUB_ISSUES_URL } from "@/lib/site-links";
 
 const groups = [
   {
@@ -15,6 +16,7 @@ const groups = [
     title: "Company",
     links: [
       { href: "/contact", label: "Contact" },
+      { href: GITHUB_ISSUES_URL, label: "GitHub", external: true },
       { href: "/faq", label: "FAQ" },
       { href: "/admin/login", label: "Admin sign in" },
     ],
@@ -46,9 +48,20 @@ export function SiteFooter() {
               <ul className="mt-4 space-y-2.5">
                 {group.links.map((link) => (
                   <li key={link.href}>
-                    <Link href={link.href} className="text-[13px] text-muted-foreground transition-colors hover:text-foreground">
-                      {link.label}
-                    </Link>
+                    {link.external ? (
+                      <a
+                        href={link.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[13px] text-muted-foreground transition-colors hover:text-foreground"
+                      >
+                        {link.label}
+                      </a>
+                    ) : (
+                      <Link href={link.href} className="text-[13px] text-muted-foreground transition-colors hover:text-foreground">
+                        {link.label}
+                      </Link>
+                    )}
                   </li>
                 ))}
               </ul>

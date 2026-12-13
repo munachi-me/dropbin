@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { GITHUB_ISSUES_URL } from "@/lib/site-links";
 import { cn, formatBytes, formatPrice, hoursLabel } from "@/lib/utils";
 import type { PlanRecord } from "@/lib/types";
 
@@ -111,9 +112,14 @@ export function PlanCard({ plan, featured = false }: { plan: PlanRecord; feature
             Upload with this plan
           </Link>
         ) : (
-          <Link href="/contact" className="btn btn-secondary w-full">
+          <a
+            href={GITHUB_ISSUES_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn btn-secondary w-full"
+          >
             Ask about this plan
-          </Link>
+          </a>
         )}
         {!isFree && !plan.isComingSoon ? (
           <p className="mt-2 text-center text-[10px] text-muted-foreground">Checkout is not enabled in this deployment.</p>
