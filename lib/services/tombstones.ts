@@ -4,6 +4,32 @@ import { sha256 } from "@/lib/crypto";
 
 export type TombstoneState = "expired" | "revoked" | "deleted";
 
+let schemaPromise: Promise<void> | null = null;
+
+/**
+ * Defensive bootstrap for deployments that have not run migration 003 yet.
+ * The migration remains the source of truth for fresh databases.
+ */
+export async function ensureTombstoneTable(): Promise<void> {
+  if (!schemaPromise) {
+    schemaPromise = (async () => {
+      await query(`CREATE TABLE IF NOT EXISTS share_link_tombstones (
+        token_hash text PRIMARY KEY,
+        kind text NOT NULL CHECK (kind IN ('file', 'collection')),
+        state text NOT NULL CHECK (state IN ('expired', 'revoked', 'deleted')),
+        expired_at timestamptz,
+        revoked_at timestamptz,
+        created_at timestamptz NOT NULL DEFAULT now()
+      )`);
+      await query("CREATE INDEX IF NOT EXISTS share_link_tombstones_state_idx ON share_link_tombstones (state)");
+    })().catch((error) => {
+      schemaPromise = null;
+      throw error;
+    });
+  }
+  return schemaPromise;
+}
+
 export interface ShareTombstoneInput {
   token: string;
   kind: "file" | "collection";
@@ -38,6 +64,7 @@ export async function recordShareTombstone(
     input.revokedAt ?? null,
   ];
   try {
+    await ensureTombstoneTable();
     if (client) {
       await client.query("SAVEPOINT share_tombstone");
       try {

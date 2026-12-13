@@ -5,7 +5,7 @@ import { sha256, verifyPassword } from "@/lib/crypto";
 import { getStorage } from "@/lib/storage";
 import { rateLimit } from "@/lib/rate-limit";
 import { issueDownloadUnlock, verifyDownloadUnlock } from "@/lib/download-auth";
-import { recordShareTombstone } from "@/lib/services/tombstones";
+import { ensureTombstoneTable, recordShareTombstone } from "@/lib/services/tombstones";
 import type { PublicShareFile, PublicShareInfo, PublicShareReason } from "@/lib/types";
 
 interface ShareRow {
@@ -61,6 +61,7 @@ async function findShare(token: string): Promise<ShareRow | null> {
 
 async function findTombstone(token: string): Promise<TombstoneRow | null> {
   try {
+    await ensureTombstoneTable();
     const result = await query<TombstoneRow>(
       "SELECT kind, state FROM share_link_tombstones WHERE token_hash = $1",
       [sha256(token)],
