@@ -199,7 +199,7 @@ curl -X POST https://your-app.example.com/api/cron/cleanup \
   -H "Authorization: Bearer $CRON_SECRET"
 ```
 
-The endpoint also accepts `x-cleanup-secret: $CRON_SECRET`. Schedule it with Vercel Cron, a platform scheduler, or a system cron job. The admin cleanup page shows the latest run and failures.
+The endpoint also accepts `x-cleanup-secret: $CRON_SECRET`. `vercel.json` schedules it once daily at 03:00 UTC, which is compatible with Vercel Hobby accounts. On a Pro plan or another scheduler, run it more frequently if desired. The admin cleanup page shows the latest run and failures.
 
 ## Database schema
 
