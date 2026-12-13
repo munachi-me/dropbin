@@ -49,10 +49,11 @@ export default async function AdminSettingsPage() {
             )}
           </section>
           <section className="border p-5 text-xs leading-relaxed text-muted-foreground">
-            <h2 className="text-sm font-semibold text-foreground">Separate expirations</h2>
+            <h2 className="text-sm font-semibold text-foreground">Management lifetime</h2>
             <p className="mt-2">
-              The public download link expiry is set per upload. The management link lifetime is a platform setting applied when
-              the upload session is created. Changing this setting does not extend existing management links.
+              The public download link expiry is set per upload. The management link lifetime is a platform setting applied
+              when the upload session is created, capped by the upload&apos;s own expiration. Changing this setting does not
+              extend existing management links.
             </p>
           </section>
         </aside>

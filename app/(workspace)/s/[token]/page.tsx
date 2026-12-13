@@ -7,7 +7,14 @@ export const dynamic = "force-dynamic";
 export async function generateMetadata({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
   const info = await getPublicShareInfo(token);
-  return { title: info?.title ?? "Shared file", robots: { index: false, follow: false } };
+  const title = !info
+    ? "Link unavailable"
+    : info.locked
+      ? "Protected link"
+      : !info.available
+        ? "Link unavailable"
+        : info.title ?? "Shared file";
+  return { title, robots: { index: false, follow: false } };
 }
 
 export default async function SharedFilePage({
@@ -21,5 +28,5 @@ export default async function SharedFilePage({
   const { error } = await searchParams;
   const info = await getPublicShareInfo(token);
   if (!info) notFound();
-  return <SharePage info={info} kind="file" errorCode={error} />;
+  return <SharePage info={info} errorCode={error} />;
 }

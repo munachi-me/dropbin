@@ -63,7 +63,7 @@ export function AdminSettingsForm({
       <section className="border p-5">
         <h2 className="text-sm font-semibold">Management links</h2>
         <p className="mt-1 text-xs text-muted-foreground">
-          Management links expire independently of the public download link. Existing links keep the expiry they were created with.
+          Management links have their own finite lifetime, capped by the original upload expiry. Existing links keep the expiry they were created with.
         </p>
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
@@ -79,7 +79,7 @@ export function AdminSettingsForm({
               disabled={!canManage}
               required
             />
-            <p className="hint">Between 1 hour and 30 days. Applied to new uploads.</p>
+            <p className="hint">Between 1 hour and 30 days. Applied to new uploads and capped by each upload&apos;s expiration.</p>
           </div>
           <div className="space-y-1.5">
             <label htmlFor="cleanup-batch" className="label">Cleanup batch size</label>

@@ -4,7 +4,7 @@ import { closePool, query } from "@/lib/db";
 import { buildObjectKey, getStorage } from "@/lib/storage";
 import { ensureBootstrap, restoreGuestPlan } from "@/lib/services/bootstrap";
 import { initUpload, completeUpload, abortUpload } from "@/lib/services/uploads";
-import { getPublicShareInfo, authorizeDownload, verifyShareAccess } from "@/lib/services/shares";
+import { getPublicShareInfo, authorizeDownload, verifyShareAccess, unlockShare } from "@/lib/services/shares";
 import {
   getManagedSession,
   deleteManagedFiles,
@@ -20,6 +20,9 @@ import { createPlan, updatePlan, deletePlan } from "@/lib/services/plans-admin";
 import { listPublicPlans, getGuestPlan, getGuestPlanStatus } from "@/lib/services/plans";
 import { listAudit } from "@/lib/services/audit";
 import { applyStorageCors, expectedStorageCors, validateStorageCors } from "@/lib/storage-cors";
+import { appUrl } from "@/lib/env";
+import { contentDisposition } from "@/lib/storage";
+import { revokePublicSharing } from "@/lib/services/management";
 
 const s3 = new S3Client({
   endpoint: process.env.AWS_ENDPOINT_URL_S3,
@@ -96,7 +99,7 @@ beforeAll(async () => {
   await ensureBootstrap();
   await query(
     `TRUNCATE download_events, deletion_jobs, share_links, management_tokens, files, collections,
-       upload_sessions, audit_logs, admin_sessions, cleanup_runs, contact_messages, rate_limits
+       upload_sessions, audit_logs, admin_sessions, cleanup_runs, contact_messages, rate_limits, share_link_tombstones
      RESTART IDENTITY CASCADE`,
   );
   await query("DELETE FROM admins WHERE username LIKE 'test-%'");
@@ -225,8 +228,8 @@ describe("free plan limits", () => {
     ).rejects.toMatchObject({ status: 413, code: "UPLOAD_TOO_LARGE" });
   });
 
-  it("supports the four Free expiration options and rejects anything above two hours", async () => {
-    for (const expirationHours of [0.25, 0.5, 1, 2]) {
+  it("supports the three Free expiration options and rejects anything above one hour", async () => {
+    for (const expirationHours of [0.25, 0.5, 1]) {
       const init = await initUpload(
         {
           files: [{ name: `expiry-${expirationHours}.txt`, size: 4, type: "text/plain" }],
@@ -243,7 +246,7 @@ describe("free plan limits", () => {
       initUpload(
         {
           files: [{ name: "too-long.txt", size: 4, type: "text/plain" }],
-          settings: { mode: "individual", expirationHours: 2.25, downloadLimit: 5 },
+          settings: { mode: "individual", expirationHours: 1.25, downloadLimit: 5 },
         },
         context,
       ),
@@ -353,6 +356,32 @@ describe("guest upload and links", () => {
     expect(await getPublicShareInfo("not-a-real-token")).toBeNull();
   });
 
+  it("uses one canonical NEXT_PUBLIC_APP_URL for public and management links", async () => {
+    const original = process.env.NEXT_PUBLIC_APP_URL;
+    try {
+      process.env.NEXT_PUBLIC_APP_URL = "https://dropbin-five.vercel.app/";
+      expect(appUrl()).toBe("https://dropbin-five.vercel.app");
+      const { init, complete } = await makeUpload([{ name: "canonical.txt", body: Buffer.from("x") }]);
+      expect(complete.shareLinks[0].url).toBe(
+        `https://dropbin-five.vercel.app/s/${complete.shareLinks[0].token}`,
+      );
+      expect(init.manageUrl).toBe(`https://dropbin-five.vercel.app/manage/${init.managementToken}`);
+
+      process.env.NEXT_PUBLIC_APP_URL = "http://localhost:3000/";
+      expect(appUrl()).toBe("http://localhost:3000");
+      process.env.NEXT_PUBLIC_APP_URL = "https://dropbin-five.vercel.app";
+      const managed = await getManagedSession(init.managementToken);
+      expect(managed.shareLinks[0].url).toBe(
+        `https://dropbin-five.vercel.app/s/${complete.shareLinks[0].token}`,
+      );
+
+      process.env.NEXT_PUBLIC_APP_URL = "not a url";
+      expect(() => appUrl()).toThrow();
+    } finally {
+      process.env.NEXT_PUBLIC_APP_URL = original;
+    }
+  });
+
   it("aborts an incomplete upload and retries a failed completion", async () => {
     const aborted = await initUpload(
       {
@@ -414,7 +443,7 @@ describe("guest upload and links", () => {
       initUpload(
         {
           files: [{ name: "ok.txt", size: 10, type: "text/plain" }],
-          settings: { mode: "individual", expirationHours: 3, downloadLimit: 5 },
+          settings: { mode: "individual", expirationHours: 2, downloadLimit: 5 },
         },
         context,
       ),
@@ -433,11 +462,15 @@ describe("public downloads", () => {
     expect(Number(events.rows[0].count)).toBeGreaterThan(0);
   });
 
-  it("requires and verifies a password", async () => {
+  it("requires and verifies a password without exposing metadata", async () => {
     const { complete } = await makeUpload([{ name: "secret.txt", body: Buffer.from("secret") }], {
       password: "Secret12345!",
     });
     const token = tokenFor(complete.shareLinks, "file");
+    const locked = await getPublicShareInfo(token);
+    expect(locked).toMatchObject({ available: true, locked: true });
+    expect(locked?.files).toEqual([]);
+    expect(locked?.title).toBeUndefined();
     await expect(verifyShareAccess({ token, ipHash: "test" })).rejects.toMatchObject({
       status: 401,
       code: "PASSWORD_REQUIRED",
@@ -447,6 +480,39 @@ describe("public downloads", () => {
       code: "INVALID_PASSWORD",
     });
     await expect(verifyShareAccess({ token, password: "Secret12345!", ipHash: "test" })).resolves.toBeUndefined();
+    const unlocked = await unlockShare({ token, password: "Secret12345!", ipHash: "test" });
+    expect(unlocked.unlockToken).toBeTruthy();
+    expect(unlocked.info.files[0].name).toBe("secret.txt");
+    await expect(
+      authorizeDownload({ token, ipHash: "test", userAgent: "vitest" }),
+    ).rejects.toMatchObject({ status: 401, code: "PASSWORD_REQUIRED" });
+    await expect(
+      authorizeDownload({
+        token,
+        unlockToken: unlocked.unlockToken!,
+        ipHash: "test",
+        userAgent: "vitest",
+      }),
+    ).resolves.toMatchObject({ files: [{ name: "secret.txt" }] });
+  });
+
+  it("rate limits repeated bad password attempts", async () => {
+    const { complete } = await makeUpload([{ name: "rate-limited.txt", body: Buffer.from("rate") }], {
+      password: "RateLimit123!",
+    });
+    const token = tokenFor(complete.shareLinks, "file");
+    let limited = false;
+    for (let attempt = 0; attempt < 12; attempt += 1) {
+      try {
+        await verifyShareAccess({ token, password: `wrong-${attempt}`, ipHash: "rate-test" });
+      } catch (error) {
+        if (error instanceof Error && "code" in error && error.code === "RATE_LIMITED") {
+          limited = true;
+          break;
+        }
+      }
+    }
+    expect(limited).toBe(true);
   });
 
   it("enforces download limits under concurrent requests", async () => {
@@ -492,6 +558,63 @@ describe("public downloads", () => {
   });
 });
 
+describe("download edge cases and link lifecycle", () => {
+  it("handles a missing collection object and preserves Unicode filenames", async () => {
+    const { init, complete } = await makeUpload(
+      [
+        { name: "present.txt", body: Buffer.from("present") },
+        { name: "unicode café 日本.txt", body: Buffer.from("unicode") },
+      ],
+      { collectionName: "Edge collection" },
+    );
+    const token = tokenFor(complete.shareLinks, "collection");
+    const missing = init.files.find((file) => file.name === "present.txt")!;
+    await getStorage().deleteObject(buildObjectKey(init.uploadId, missing.id, missing.name));
+    const { download } = await consumeDownload({ token, all: true, ipHash: "test", userAgent: "vitest" });
+    expect(download.files).toHaveLength(1);
+    expect(download.files[0].name).toContain("unicode");
+    expect(contentDisposition("unicode café 日本.txt")).toContain("filename*=UTF-8''unicode%20caf%C3%A9%20");
+  });
+
+  it("reports expired and revoked links separately after their rows are removed", async () => {
+    const expired = await makeUpload([{ name: "tombstone-expired.txt", body: Buffer.from("x") }]);
+    const expiredToken = tokenFor(expired.complete.shareLinks, "file");
+    await query("UPDATE share_links SET expires_at = now() - interval '1 minute' WHERE token = $1", [expiredToken]);
+    expect((await getPublicShareInfo(expiredToken))?.reason).toBe("expired");
+    await query("DELETE FROM share_links WHERE token = $1", [expiredToken]);
+    const expiredTombstone = await getPublicShareInfo(expiredToken);
+    expect(expiredTombstone).toMatchObject({ available: false, reason: "expired" });
+    expect(expiredTombstone?.files).toEqual([]);
+
+    const revoked = await makeUpload([{ name: "tombstone-revoked.txt", body: Buffer.from("y") }]);
+    const revokedToken = tokenFor(revoked.complete.shareLinks, "file");
+    await revokePublicSharing(revoked.init.managementToken, { ipHash: "test" });
+    await query("DELETE FROM share_links WHERE token = $1", [revokedToken]);
+    expect(await getPublicShareInfo(revokedToken)).toMatchObject({ available: false, reason: "revoked" });
+  });
+
+  it("does not extend management lifetime when files are added", async () => {
+    const { init } = await makeUpload([{ name: "ttl.txt", body: Buffer.from("ttl") }], {
+      mode: "collection",
+      collectionName: "TTL test",
+      expirationHours: 1,
+    });
+    const before = await getManagedSession(init.managementToken);
+    const added = await initAddFiles(init.managementToken, [{ name: "ttl-2.txt", size: 3, type: "text/plain" }], context);
+    await s3.send(
+      new PutObjectCommand({
+        Bucket: process.env.S3_BUCKET!,
+        Key: buildObjectKey(added.sessionId, added.files[0].id, "ttl-2.txt"),
+        Body: Buffer.from("ttl"),
+        ContentType: "text/plain",
+      }),
+    );
+    const after = await completeAddFiles(init.managementToken, [added.files[0].id], { ipHash: "test" });
+    expect(after.session.managementExpiresAt).toBe(before.managementExpiresAt);
+    expect(after.session.expiresAt).toBe(before.expiresAt);
+  });
+});
+
 describe("guest management", () => {
   it("deletes one file and keeps the public collection link stable", async () => {
     const { init } = await makeUpload(
@@ -516,7 +639,7 @@ describe("guest management", () => {
     const { init } = await makeUpload([{ name: "base.txt", body: Buffer.from("base") }], {
       mode: "collection",
       collectionName: "Add test",
-      expirationHours: 2,
+      expirationHours: 1,
       downloadLimit: 5,
     });
     const before = await getManagedSession(init.managementToken);
@@ -571,17 +694,16 @@ describe("guest management", () => {
     expect(result.session.files).toHaveLength(1);
   });
 
-  it("keeps management usable after the public link expires, but blocks additions", async () => {
+  it("invalidates management access when the original upload expires", async () => {
     const { init } = await makeUpload([{ name: "expired-public.txt", body: Buffer.from("x") }], {
       mode: "collection",
       expirationHours: 1,
     });
     await query("UPDATE upload_sessions SET expires_at = now() - interval '1 minute' WHERE id = $1", [init.uploadId]);
-    const session = await getManagedSession(init.managementToken);
-    expect(session.canAddFiles).toBe(false);
-    expect(session.files).toHaveLength(1);
-    const result = await deleteManagedFiles(init.managementToken, [session.files[0].id], { ipHash: "test" });
-    expect(result.results[0].status).toBe("deleted");
+    await expect(getManagedSession(init.managementToken)).rejects.toMatchObject({
+      status: 410,
+      code: "UPLOAD_EXPIRED",
+    });
   });
 
   it("rejects an expired or invalid management token", async () => {

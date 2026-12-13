@@ -21,13 +21,22 @@ export default async function ManagePage({ params }: { params: Promise<{ token: 
       error instanceof ApiError
         ? error.message
         : "This management link could not be opened. Check the link and try again.";
+    const code = error instanceof ApiError ? error.code : "";
+    const title =
+      code === "UPLOAD_EXPIRED"
+        ? "This upload has expired"
+        : code === "MANAGEMENT_REVOKED"
+          ? "Management link revoked"
+          : code === "UPLOAD_DELETED"
+            ? "Upload deleted"
+            : "Management link unavailable";
     return (
       <div className="mx-auto w-full max-w-7xl px-4 py-10 sm:px-6 sm:py-12 lg:px-8">
         <div className="mx-auto max-w-lg border bg-card p-7 text-center sm:p-8">
           <div className="mx-auto grid size-10 place-items-center rounded-[3px] bg-warning/10 text-warning">
             <KeyRound className="size-6" />
           </div>
-          <h1 className="mt-4 text-xl font-semibold tracking-tight">Management link unavailable</h1>
+          <h1 className="mt-4 text-xl font-semibold tracking-tight">{title}</h1>
           <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{message}</p>
           <div className="mt-5 flex justify-center gap-2">
             <Link href="/" className="btn btn-secondary">

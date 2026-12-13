@@ -53,18 +53,23 @@ export interface PublicShareFile {
   createdAt: string;
 }
 
+export type PublicShareReason = "expired" | "revoked" | "limit_reached" | "empty" | "deleted";
+
 export interface PublicShareInfo {
   available: boolean;
   canDownload: boolean;
-  reason?: "expired" | "revoked" | "limit_reached" | "empty" | "deleted";
+  /** True when the resource exists but its details are withheld until unlock. */
+  locked: boolean;
+  reason?: PublicShareReason;
   kind: "file" | "collection";
   token: string;
-  title: string;
+  /** Only populated after a successful unlock, or for unprotected active links. */
+  title?: string;
   collectionName?: string | null;
   files: PublicShareFile[];
   totalBytes: number;
-  expiresAt: string;
-  createdAt: string;
+  expiresAt: string | null;
+  createdAt: string | null;
   hasPassword: boolean;
   downloadLimit: number | null;
   downloadCount: number;
@@ -104,6 +109,7 @@ export interface ManagedSession {
   createdAt: string;
   expiresAt: string;
   publicLinkExpired: boolean;
+  publicLinkStatus: "active" | "revoked" | "expired" | "none";
   managementExpiresAt: string;
   managementExpired: boolean;
   passwordProtected: boolean;

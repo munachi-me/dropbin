@@ -156,6 +156,8 @@ run("HTTP application", () => {
     expect(info.status).toBe(200);
     expect(info.data.available).toBe(true);
     expect(JSON.stringify(init)).not.toMatch(/secretAccessKey|AWS_SECRET_ACCESS_KEY/i);
+    expect(JSON.stringify(info.data)).not.toContain(init.managementToken);
+    expect(shareHtml).not.toContain(init.managementToken);
     const download = await fetch(`${BASE}/api/s/${token}/download`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -166,23 +168,93 @@ run("HTTP application", () => {
     expect((await download.arrayBuffer()).byteLength).toBeGreaterThan(0);
   });
 
-  it("supports password-protected downloads and rejects wrong passwords", async () => {
+  it("downloads PDF, image, ZIP and Unicode filenames with correct headers", async () => {
+    const pdf = Buffer.from(
+      "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF",
+    );
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl9sAAAAASUVORK5CYII=",
+      "base64",
+    );
+    const zip = Buffer.from("UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA==", "base64");
+    for (const fixture of [
+      { name: "document.pdf", body: pdf, type: "application/pdf" },
+      { name: "image.png", body: png, type: "image/png" },
+      { name: "archive.zip", body: zip, type: "application/zip" },
+      { name: "unicode café 日本.txt", body: Buffer.from("unicode"), type: "text/plain" },
+    ]) {
+      const { complete } = await createHttpUpload([fixture]);
+      const token = complete.shareLinks[0].token;
+      const download = await fetch(`${BASE}/api/s/${token}/download`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      expect(download.status, fixture.name).toBe(200);
+      expect(download.headers.get("content-type"), fixture.name).toContain(fixture.type);
+      expect(download.headers.get("content-disposition"), fixture.name).toContain("attachment;");
+      expect((await download.arrayBuffer()).byteLength, fixture.name).toBe(fixture.body.length);
+    }
+  });
+
+  it("shows an expired state without exposing file details", async () => {
+    const { init, complete } = await createHttpUpload([{ name: "expired-http.txt", body: Buffer.from("expired") }]);
+    const token = complete.shareLinks[0].token;
+    await query("UPDATE share_links SET expires_at = now() - interval '1 minute' WHERE token = $1", [token]);
+    await query("UPDATE files SET expires_at = now() - interval '1 minute' WHERE upload_session_id = $1", [init.uploadId]);
+    await query("UPDATE upload_sessions SET expires_at = now() - interval '1 minute' WHERE id = $1", [init.uploadId]);
+    const page = await fetch(`${BASE}/s/${token}`);
+    const html = await page.text();
+    expect(page.status).toBe(200);
+    expect(html).toContain("This link has expired");
+    expect(html).not.toContain("expired-http.txt");
+    const info = await request(`/api/s/${token}`);
+    expect(info.data).toMatchObject({ available: false, reason: "expired" });
+    expect(info.data.files).toEqual([]);
+  });
+
+  it("locks protected metadata and authorizes downloads with a short-lived unlock token", async () => {
     const { complete } = await createHttpUpload([{ name: "http-secret.txt", body: Buffer.from("secret") }], {
       password: "HttpSecret123!",
     });
     const token = complete.shareLinks[0].token;
-    const wrong = await fetch(`${BASE}/api/s/${token}/download`, {
+    const page = await fetch(`${BASE}/s/${token}`);
+    const html = await page.text();
+    expect(page.status).toBe(200);
+    expect(html).toContain("Password required");
+    expect(html).not.toContain("http-secret.txt");
+    const info = await request(`/api/s/${token}`);
+    expect(info.status).toBe(200);
+    expect(info.data).toMatchObject({ locked: true, available: true });
+    expect(info.data.files).toEqual([]);
+    expect(info.data.title).toBeUndefined();
+
+    const noToken = await fetch(`${BASE}/api/s/${token}/download`, {
       method: "POST",
       headers: { "content-type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    expect(noToken.status).toBe(401);
+    const wrong = await request(`/api/s/${token}/verify`, {
+      method: "POST",
       body: JSON.stringify({ password: "wrong" }),
     });
     expect(wrong.status).toBe(401);
+    expect(wrong.data.error.code).toBe("INVALID_PASSWORD");
+    const unlocked = await request(`/api/s/${token}/verify`, {
+      method: "POST",
+      body: JSON.stringify({ password: "HttpSecret123!" }),
+    });
+    expect(unlocked.status).toBe(200);
+    expect(unlocked.data.unlockToken).toBeTruthy();
+    expect(unlocked.data.info.files[0].name).toBe("http-secret.txt");
     const right = await fetch(`${BASE}/api/s/${token}/download`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ password: "HttpSecret123!" }),
+      body: JSON.stringify({ unlock: unlocked.data.unlockToken }),
     });
     expect(right.status).toBe(200);
+    expect(right.headers.get("content-disposition")).toContain("http-secret.txt");
   });
 
   it("keeps the public collection link and settings while managing files over HTTP", async () => {
@@ -191,7 +263,7 @@ run("HTTP application", () => {
         { name: "http-a.txt", body: Buffer.from("a") },
         { name: "http-b.txt", body: Buffer.from("b") },
       ],
-      { collectionName: "HTTP collection", expirationHours: 2, downloadLimit: 5 },
+      { collectionName: "HTTP collection", expirationHours: 1, downloadLimit: 5 },
     );
     const token = complete.shareLinks[0].token;
     const managePage = await fetch(`${BASE}/manage/${init.managementToken}`);
@@ -234,6 +306,53 @@ run("HTTP application", () => {
     const afterDelete = await request(`/api/c/${token}`);
     expect(afterDelete.data.files).toHaveLength(2);
     expect(afterDelete.data.token).toBe(before.data.token);
+  });
+
+  it("revokes a public link from the guest management page without deleting objects", async () => {
+    const { init, complete } = await createHttpUpload(
+      [
+        { name: "revoke-a.txt", body: Buffer.from("a") },
+        { name: "revoke-b.txt", body: Buffer.from("b") },
+      ],
+      { collectionName: "Revoke test", expirationHours: 1 },
+    );
+    const token = complete.shareLinks[0].token;
+    const objectKey = buildObjectKey(init.uploadId, init.files[0].id, init.files[0].name);
+    const before = await request(`/api/c/${token}`);
+    expect(before.status).toBe(200);
+    expect(before.data.available).toBe(true);
+    const revoke = await request(`/api/manage/${init.managementToken}/revoke`, {
+      method: "POST",
+      body: "{}",
+    });
+    expect(revoke.status).toBe(200);
+    expect(revoke.data.session.publicLinkStatus).toBe("revoked");
+    const after = await request(`/api/c/${token}`);
+    expect(after.status).toBe(200);
+    expect(after.data).toMatchObject({ available: false, reason: "revoked" });
+    expect(after.data.files).toEqual([]);
+    const page = await fetch(`${BASE}/c/${token}`);
+    const html = await page.text();
+    expect(html).toContain("This link was revoked");
+    expect(html).not.toContain("revoke-a.txt");
+    const direct = await fetch(`${BASE}/api/c/${token}/download-all`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    expect(direct.status).toBe(410);
+    const object = await s3.send(
+      new (await import("@aws-sdk/client-s3")).HeadObjectCommand({
+        Bucket: process.env.S3_BUCKET!,
+        Key: objectKey,
+      }),
+    );
+    expect(object.ContentLength).toBeGreaterThan(0);
+    const add = await request(`/api/manage/${init.managementToken}/files/init`, {
+      method: "POST",
+      body: JSON.stringify({ files: [{ name: "blocked.txt", size: 1, type: "text/plain" }] }),
+    });
+    expect(add.status).toBe(403);
   });
 
   it("authenticates admins, lists every file and deletes uploads without the guest token", async () => {

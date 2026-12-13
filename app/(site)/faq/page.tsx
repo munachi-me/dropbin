@@ -20,7 +20,7 @@ const sections = [
       { question: "What are the two links?", answer: "The public download link is for recipients. The private management link is for you. They are visually separated on the completion screen and serve different purposes." },
       { question: "Can a recipient find the management link?", answer: "No. Public share pages do not contain the private token or any management controls. The management token is stored as a hash at rest." },
       { question: "Can I change the password after uploading?", answer: "No. Password protection is fixed at upload time. The management page can delete files or add more files, but it cannot change the original settings." },
-      { question: "How long does the management link last?", answer: "The platform administrator configures a finite management-link lifetime. It is enforced server-side and is separate from the public link's expiration." },
+      { question: "How long does the management link last?", answer: "The platform administrator configures a finite management-link lifetime, and it is never longer than the original upload expiration. Both boundaries are enforced server-side." },
     ],
   },
   {

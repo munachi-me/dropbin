@@ -143,7 +143,9 @@ export async function initUpload(
   const platformSettings = await getSettings();
   const now = Date.now();
   const expiresAt = new Date(now + expirationHours * 60 * 60 * 1000);
-  const managementExpiresAt = new Date(now + platformSettings.managementLinkTtlHours * 60 * 60 * 1000);
+  const managementExpiresAt = new Date(
+    Math.min(now + platformSettings.managementLinkTtlHours * 60 * 60 * 1000, expiresAt.getTime()),
+  );
   const uploadSecret = randomToken(32);
   const managementToken = randomToken(32);
   const sessionId = newId();

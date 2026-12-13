@@ -6,6 +6,7 @@ import { validateAddition } from "@/lib/services/plans";
 import { deleteFilesByIds } from "@/lib/services/deletion";
 import { shareLinkUrl } from "@/lib/services/uploads";
 import { recordAudit } from "@/lib/services/audit";
+import { recordShareTombstone } from "@/lib/services/tombstones";
 import type { FileMetadataInput } from "@/lib/validation";
 import type { ManagedSession, UploadItem } from "@/lib/types";
 
@@ -46,12 +47,17 @@ async function resolveManagementToken(token: string): Promise<ManagementRow> {
   );
   const row = result.rows[0];
   if (!row) throw Errors.notFound("This management link is not valid.");
-  if (row.token_revoked_at) throw Errors.gone("This management link has been revoked.");
+  if (row.token_revoked_at) {
+    throw new ApiError(410, "MANAGEMENT_REVOKED", "This management link has been revoked.");
+  }
   if (row.token_expires_at.getTime() <= Date.now()) {
-    throw Errors.gone("This management link has expired.");
+    throw new ApiError(410, "MANAGEMENT_EXPIRED", "This management link has expired.");
   }
   if (row.session_status === "deleted" || row.deleted_at) {
-    throw Errors.gone("This upload has been deleted.");
+    throw new ApiError(410, "UPLOAD_DELETED", "This upload has been deleted.");
+  }
+  if (row.session_status === "expired" || row.expires_at.getTime() <= Date.now()) {
+    throw new ApiError(410, "UPLOAD_EXPIRED", "This upload has expired. Management access has ended.");
   }
   if (row.session_status === "pending") {
     throw Errors.conflict("This upload has not been completed yet.");
@@ -106,12 +112,23 @@ async function buildManagedSession(row: ManagementRow): Promise<ManagedSession> 
   );
   const collectionRow = collectionResult.rows[0] ?? null;
   const publicLinkExpired = row.expires_at.getTime() <= Date.now() || row.session_status === "expired";
-  const managementExpired = row.token_expires_at.getTime() <= Date.now();
+  const managementExpiresAt = new Date(Math.min(row.token_expires_at.getTime(), row.expires_at.getTime()));
+  const managementExpired = managementExpiresAt.getTime() <= Date.now();
+  const publicLinkStatus: ManagedSession["publicLinkStatus"] = linksResult.rows.some(
+    (link) => link.status === "active",
+  )
+    ? "active"
+    : linksResult.rows.length === 0
+      ? "none"
+      : linksResult.rows.every((link) => link.status === "revoked")
+        ? "revoked"
+        : "expired";
   const collectionLink = linksResult.rows.find((link) => link.kind === "collection");
   let addFilesBlockedReason: string | null = null;
   if (row.mode !== "collection") addFilesBlockedReason = "Only collections can receive additional files.";
   else if (!collectionRow || collectionRow.deleted_at) addFilesBlockedReason = "This collection is no longer available.";
-  else if (publicLinkExpired) addFilesBlockedReason = "The original sharing period has ended. You can still delete files.";
+  else if (publicLinkExpired) addFilesBlockedReason = "The original sharing period has ended.";
+  else if (publicLinkStatus === "revoked") addFilesBlockedReason = "The public link has been revoked. Add files is disabled.";
   else if (!collectionLink || collectionLink.status !== "active") addFilesBlockedReason = "The public collection link is no longer active.";
 
   return {
@@ -149,7 +166,8 @@ async function buildManagedSession(row: ManagementRow): Promise<ManagedSession> 
     createdAt: row.created_at.toISOString(),
     expiresAt: row.expires_at.toISOString(),
     publicLinkExpired,
-    managementExpiresAt: row.token_expires_at.toISOString(),
+    publicLinkStatus,
+    managementExpiresAt: managementExpiresAt.toISOString(),
     managementExpired,
     passwordProtected: Boolean(row.password_hash),
     downloadLimit: row.download_limit,
@@ -221,6 +239,41 @@ export async function abortAddedFiles(
     ipHash: context.ipHash,
   });
   return buildManagedSession(await resolveManagementToken(token));
+}
+
+export async function revokePublicSharing(
+  token: string,
+  context: { ipHash: string | null },
+): Promise<{ revoked: number; session: ManagedSession }> {
+  const row = await resolveManagementToken(token);
+  const links = await query<{ token: string; kind: "file" | "collection"; expires_at: Date }>(
+    `UPDATE share_links
+     SET status = 'revoked', revoked_at = COALESCE(revoked_at, now())
+     WHERE upload_session_id = $1 AND status IN ('active', 'pending')
+     RETURNING token, kind, expires_at`,
+    [row.session_id],
+  );
+  for (const link of links.rows) {
+    await recordShareTombstone({
+      token: link.token,
+      kind: link.kind,
+      state: "revoked",
+      revokedAt: new Date(),
+      expiredAt: link.expires_at,
+    });
+  }
+  await recordAudit({
+    actor: "guest",
+    action: "guest.public_link_revoked",
+    targetType: "upload_session",
+    targetId: row.session_id,
+    metadata: { links: links.rowCount ?? 0 },
+    ipHash: context.ipHash,
+  });
+  return {
+    revoked: links.rowCount ?? 0,
+    session: await buildManagedSession(await resolveManagementToken(token)),
+  };
 }
 
 export async function initAddFiles(

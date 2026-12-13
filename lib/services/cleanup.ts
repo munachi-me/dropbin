@@ -3,6 +3,7 @@ import { Errors } from "@/lib/errors";
 import { deleteFilesByIds, retryDeletionJob } from "@/lib/services/deletion";
 import { getSettings, recordCleanupRun } from "@/lib/services/settings";
 import { recordAudit } from "@/lib/services/audit";
+import { recordShareTombstone } from "@/lib/services/tombstones";
 
 export interface CleanupSummary {
   runId: string;
@@ -96,11 +97,20 @@ export async function runCleanup(input: {
       filesFailed += results.filter((result) => result.status === "failed").length;
     }
 
-    const links = await query(
+    const links = await query<{ token: string; kind: "file" | "collection"; expires_at: Date }>(
       `UPDATE share_links SET status = 'expired'
-       WHERE status = 'active' AND expires_at <= now()`,
+       WHERE status = 'active' AND expires_at <= now()
+       RETURNING token, kind, expires_at`,
     );
     linksExpired = links.rowCount ?? 0;
+    for (const link of links.rows) {
+      await recordShareTombstone({
+        token: link.token,
+        kind: link.kind,
+        state: "expired",
+        expiredAt: link.expires_at,
+      });
+    }
 
     const sessions = await query(
       `UPDATE upload_sessions SET status = 'expired'
@@ -145,6 +155,26 @@ export async function runCleanup(input: {
     );
     managementTokensRemoved = tokens.rowCount ?? 0;
 
+    const oldLinkRows = await query<{
+      token: string;
+      kind: "file" | "collection";
+      status: "revoked" | "expired";
+      expires_at: Date;
+      revoked_at: Date | null;
+    }>(
+      `SELECT token, kind, status, expires_at, revoked_at FROM share_links
+       WHERE status IN ('revoked', 'expired')
+         AND COALESCE(revoked_at, expires_at) < now() - interval '30 days'`,
+    );
+    for (const link of oldLinkRows.rows) {
+      await recordShareTombstone({
+        token: link.token,
+        kind: link.kind,
+        state: link.status,
+        expiredAt: link.expires_at,
+        revokedAt: link.revoked_at,
+      });
+    }
     const oldLinks = await query(
       `DELETE FROM share_links
        WHERE status IN ('revoked', 'expired')

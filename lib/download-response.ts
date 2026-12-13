@@ -7,13 +7,16 @@ import { appUrl } from "@/lib/env";
 import { archiveFilename, contentDisposition } from "@/lib/storage";
 import type { AuthorizedDownload } from "@/lib/services/shares";
 
-function uniqueName(name: string, used: Map<string, number>): string {
-  const count = used.get(name) ?? 0;
-  used.set(name, count + 1);
-  if (count === 0) return name;
-  const dot = name.lastIndexOf(".");
-  if (dot <= 0) return `${name} (${count + 1})`;
-  return `${name.slice(0, dot)} (${count + 1})${name.slice(dot)}`;
+function uniqueName(name: string, used: Set<string>): string {
+  let candidate = name;
+  let index = 1;
+  while (used.has(candidate.toLocaleLowerCase())) {
+    index += 1;
+    const dot = name.lastIndexOf(".");
+    candidate = dot > 0 ? `${name.slice(0, dot)} (${index})${name.slice(dot)}` : `${name} (${index})`;
+  }
+  used.add(candidate.toLocaleLowerCase());
+  return candidate;
 }
 
 export function downloadErrorResponse(request: Request, error: unknown, path: string): Response {
@@ -44,7 +47,7 @@ export function buildDownloadResponse(request: Request, download: AuthorizedDown
       output.destroy(error);
     });
     archive.pipe(output);
-    const used = new Map<string, number>();
+    const used = new Set<string>();
     for (const file of download.files) {
       file.stream.on("error", (error) => output.destroy(error));
       archive.append(file.stream, { name: uniqueName(file.name, used) });

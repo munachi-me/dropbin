@@ -41,6 +41,12 @@ function normalize(input: PlanInput): NormalizedPlan {
   if (maxExpirationHours < defaultExpirationHours || allowedExpirationHours.some((hours) => hours > maxExpirationHours)) {
     throw Errors.badRequest("The maximum expiration must be at least the default and every allowed expiration.");
   }
+  if (
+    input.slug === "free" &&
+    (maxExpirationHours > 1 || defaultExpirationHours > 1 || allowedExpirationHours.some((hours) => hours > 1))
+  ) {
+    throw Errors.badRequest("The Free plan is limited to a one-hour maximum expiration.");
+  }
   if (input.isDefault && (input.priceCents !== 0 || !input.isActive || input.isComingSoon)) {
     throw Errors.badRequest(
       "The default guest plan must be active, free, and not marked coming soon.",

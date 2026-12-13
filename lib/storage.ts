@@ -295,9 +295,19 @@ export async function verifyObjectMime(key: string, declared: string): Promise<s
   return declared === "application/octet-stream" ? detected : declared;
 }
 
+function rfc5987Encode(value: string): string {
+  return encodeURIComponent(value).replace(/['()*]/g, (character) =>
+    `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
+  );
+}
+
 export function contentDisposition(filename: string): string {
-  const fallback = filename.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
-  return `attachment; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
+  const fallback = filename
+    .normalize("NFKC")
+    .replace(/[^\x20-\x7e]/g, "_")
+    .replace(/["\\]/g, "_")
+    .replace(/[\r\n]/g, "_");
+  return `attachment; filename="${fallback || "download"}"; filename*=UTF-8''${rfc5987Encode(filename)}`;
 }
 
 export function archiveFilename(name: string): string {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { AlertCircle, Download, Loader2, Lock, Package } from "lucide-react";
+import { AlertCircle, Download, Loader2, Package } from "lucide-react";
 import { formatBytes } from "@/lib/utils";
 import type { PublicShareFile } from "@/lib/types";
 
@@ -14,14 +14,13 @@ export function DownloadPanel({
   kind,
   token,
   files,
-  hasPassword,
+  unlockToken,
 }: {
   kind: "file" | "collection";
   token: string;
   files: PublicShareFile[];
-  hasPassword: boolean;
+  unlockToken: string | null;
 }) {
-  const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<string | null>(null);
 
@@ -30,11 +29,11 @@ export function DownloadPanel({
     form.method = "POST";
     form.action = action;
     form.style.display = "none";
-    if (hasPassword) {
+    if (unlockToken) {
       const input = document.createElement("input");
       input.type = "hidden";
-      input.name = "password";
-      input.value = password;
+      input.name = "unlock";
+      input.value = unlockToken;
       form.appendChild(input);
     }
     document.body.appendChild(form);
@@ -42,31 +41,14 @@ export function DownloadPanel({
     form.remove();
   }
 
-  async function download(action: string, key: string) {
+  function download(action: string, key: string) {
     setError(null);
-    if (hasPassword && password.length === 0) {
-      setError("Enter the password to download.");
-      return;
-    }
     setPending(key);
     try {
-      if (hasPassword) {
-        const response = await fetch(`/api/${kind}/${token}/verify`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ password }),
-        });
-        if (!response.ok) {
-          const body = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
-          setError(body?.error?.message ?? "The password could not be verified.");
-          setPending(null);
-          return;
-        }
-      }
       submit(action);
-      window.setTimeout(() => setPending(null), 600);
+      window.setTimeout(() => setPending(null), 1200);
     } catch {
-      setError("Network error. Please try again.");
+      setError("The download could not be started. Please try again.");
       setPending(null);
     }
   }
@@ -75,32 +57,6 @@ export function DownloadPanel({
 
   return (
     <div className="space-y-5">
-      {hasPassword ? (
-        <div className="space-y-1.5 border-b pb-5">
-          <label htmlFor="download-password" className="label flex items-center gap-2">
-            <Lock className="size-3.5 text-muted-foreground" />
-            Password
-          </label>
-          <input
-            id="download-password"
-            type="password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            className="input"
-            autoComplete="current-password"
-            placeholder="Enter the password shared with you"
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                if (kind === "collection") void download(`/api/c/${token}/download-all`, "all");
-                else void download(`/api/s/${token}/download`, "file");
-              }
-            }}
-          />
-          <p className="hint">Failed attempts do not count as downloads.</p>
-        </div>
-      ) : null}
-
       {error ? (
         <div role="alert" className="flex items-start gap-2 border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
           <AlertCircle className="mt-0.5 size-4 shrink-0" />
@@ -112,7 +68,7 @@ export function DownloadPanel({
         <button
           type="button"
           className="btn btn-primary"
-          onClick={() => void download(`/api/s/${token}/download`, "file")}
+          onClick={() => download(`/api/s/${token}/download`, "file")}
           disabled={pending !== null || files.length === 0}
         >
           {pending === "file" ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
@@ -133,7 +89,7 @@ export function DownloadPanel({
             <button
               type="button"
               className="btn btn-primary shrink-0"
-              onClick={() => void download(`/api/c/${token}/download-all`, "all")}
+              onClick={() => download(`/api/c/${token}/download-all`, "all")}
               disabled={pending !== null || files.length === 0}
             >
               {pending === "all" ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
@@ -159,7 +115,7 @@ export function DownloadPanel({
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm shrink-0"
-                    onClick={() => void download(`/api/c/${token}/files/${file.id}/download`, file.id)}
+                    onClick={() => download(`/api/c/${token}/files/${file.id}/download`, file.id)}
                     disabled={pending !== null}
                     aria-label={`Download ${file.name}`}
                   >

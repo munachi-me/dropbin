@@ -1,7 +1,7 @@
-import { clientIp, parseFormOrJson, userAgent } from "@/lib/http";
+import { assertSameOrigin, clientIp, parseFormOrJson, userAgent } from "@/lib/http";
 import { hashIp, sha256 } from "@/lib/crypto";
 import { enforceRateLimit } from "@/lib/rate-limit";
-import { passwordSchema } from "@/lib/validation";
+import { downloadAuthSchema } from "@/lib/validation";
 import { authorizeDownload } from "@/lib/services/shares";
 import { buildDownloadResponse, downloadErrorResponse } from "@/lib/download-response";
 
@@ -14,12 +14,13 @@ export async function POST(
 ) {
   const { token, fileId } = await context.params;
   try {
-    const input = await parseFormOrJson(request, passwordSchema);
+    assertSameOrigin(request);
+    const input = await parseFormOrJson(request, downloadAuthSchema);
     const ipHash = hashIp(clientIp(request));
     await enforceRateLimit(`download:${sha256(token)}:${ipHash ?? "unknown"}`, 120, 60);
     const download = await authorizeDownload({
       token,
-      password: input.password,
+      unlockToken: input.unlock,
       fileId,
       ipHash,
       userAgent: userAgent(request),

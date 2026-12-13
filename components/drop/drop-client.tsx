@@ -81,15 +81,6 @@ async function api<T>(url: string, body: unknown): Promise<T> {
   return data as T;
 }
 
-function browserUrl(url: string): string {
-  try {
-    const parsed = new URL(url);
-    return `${window.location.origin}${parsed.pathname}`;
-  } catch {
-    return url;
-  }
-}
-
 function preferredExpiration(plan: PlanRecord): number {
   if (plan.allowedExpirationHours.includes(plan.defaultExpirationHours)) return plan.defaultExpirationHours;
   return plan.allowedExpirationHours[0] ?? 1;
@@ -436,7 +427,7 @@ export function DropClient({
       const currentSession: SessionInfo = {
         uploadId: init.uploadId,
         uploadSecret: init.uploadSecret,
-        manageUrl: browserUrl(init.manageUrl),
+        manageUrl: init.manageUrl,
         managementExpiresAt: init.managementExpiresAt,
       };
       if (cancelledRef.current) {

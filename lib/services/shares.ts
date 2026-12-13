@@ -1,10 +1,12 @@
 import type { Readable } from "node:stream";
 import { query, withTransaction } from "@/lib/db";
 import { ApiError, Errors } from "@/lib/errors";
-import { verifyPassword } from "@/lib/crypto";
+import { sha256, verifyPassword } from "@/lib/crypto";
 import { getStorage } from "@/lib/storage";
 import { rateLimit } from "@/lib/rate-limit";
-import type { PublicShareFile, PublicShareInfo } from "@/lib/types";
+import { issueDownloadUnlock, verifyDownloadUnlock } from "@/lib/download-auth";
+import { recordShareTombstone } from "@/lib/services/tombstones";
+import type { PublicShareFile, PublicShareInfo, PublicShareReason } from "@/lib/types";
 
 interface ShareRow {
   id: string;
@@ -34,6 +36,11 @@ interface ShareRow {
   session_created_at: Date;
 }
 
+interface TombstoneRow {
+  kind: "file" | "collection";
+  state: "expired" | "revoked" | "deleted";
+}
+
 const SHARE_SELECT = `SELECT sl.id, sl.upload_session_id, sl.file_id, sl.collection_id, sl.kind, sl.token,
   sl.status, sl.expires_at, sl.download_limit, sl.download_count,
   s.status AS session_status, s.expires_at AS session_expires_at, s.deleted_at AS session_deleted_at,
@@ -52,87 +59,174 @@ async function findShare(token: string): Promise<ShareRow | null> {
   return result.rows[0] ?? null;
 }
 
+async function findTombstone(token: string): Promise<TombstoneRow | null> {
+  try {
+    const result = await query<TombstoneRow>(
+      "SELECT kind, state FROM share_link_tombstones WHERE token_hash = $1",
+      [sha256(token)],
+    );
+    return result.rows[0] ?? null;
+  } catch {
+    return null;
+  }
+}
+
 function remainingFor(link: { download_limit: number | null; download_count: number }): number | null {
   return link.download_limit === null ? null : Math.max(0, link.download_limit - link.download_count);
 }
 
-async function markExpired(linkId: string): Promise<void> {
-  await query(
-    "UPDATE share_links SET status = 'expired' WHERE id = $1 AND status IN ('active', 'pending') AND expires_at <= now()",
-    [linkId],
-  );
+function baseInfo(
+  kind: "file" | "collection",
+  token: string,
+  overrides: Partial<PublicShareInfo>,
+): PublicShareInfo {
+  return {
+    available: false,
+    canDownload: false,
+    locked: false,
+    kind,
+    token,
+    files: [],
+    totalBytes: 0,
+    expiresAt: null,
+    createdAt: null,
+    hasPassword: false,
+    downloadLimit: null,
+    downloadCount: 0,
+    remainingDownloads: null,
+    mode: kind === "collection" ? "collection" : "individual",
+    ...overrides,
+  };
 }
 
-export async function getPublicShareInfo(token: string): Promise<PublicShareInfo | null> {
-  const share = await findShare(token);
-  if (!share) return null;
+function unavailableInfo(kind: "file" | "collection", token: string, reason: PublicShareReason): PublicShareInfo {
+  return baseInfo(kind, token, { reason });
+}
 
-  const now = Date.now();
-  const expired =
-    share.expires_at.getTime() <= now ||
-    share.session_expires_at.getTime() <= now ||
-    share.status === "expired";
-  if (expired && share.status !== "revoked") await markExpired(share.id);
+function lockedInfo(share: ShareRow): PublicShareInfo {
+  return baseInfo(share.kind, share.token, {
+    available: true,
+    locked: true,
+    hasPassword: true,
+    mode: share.mode,
+  });
+}
 
-  const deleted =
-    share.status === "pending" ||
-    share.session_status === "deleted" ||
-    Boolean(share.session_deleted_at) ||
-    (share.kind === "file" && (share.file_status === "deleted" || !share.file_name)) ||
-    (share.kind === "collection" && (!share.collection_name || Boolean(share.collection_deleted_at)));
-
-  let reason: PublicShareInfo["reason"] | undefined;
-  if (share.status === "revoked") reason = "revoked";
-  else if (deleted) reason = "deleted";
-  else if (expired) reason = "expired";
-
-  let files: PublicShareFile[] = [];
+function reasonFor(share: ShareRow): PublicShareReason | null {
+  if (share.status === "revoked") return "revoked";
+  if (share.status === "expired") return "expired";
+  if (share.expires_at.getTime() <= Date.now() || share.session_expires_at.getTime() <= Date.now()) {
+    return "expired";
+  }
+  if (share.session_status === "expired") return "expired";
+  if (share.session_status === "deleted" || share.session_deleted_at) return "deleted";
+  if (share.status === "pending") return "empty";
   if (share.kind === "file") {
-    if (share.file_name && share.file_status === "active" && !expired) {
-      files = [
-        {
-          id: share.file_id!,
-          name: share.file_name,
-          size: Number(share.file_size ?? 0),
-          mimeType: share.file_mime ?? "application/octet-stream",
-          downloadCount: Number(share.file_download_count ?? 0),
-          createdAt: (share.file_created_at ?? share.session_created_at).toISOString(),
-        },
-      ];
-    }
-  } else if (share.collection_id && !deleted) {
-    const result = await query<{
-      id: string;
-      original_name: string;
-      size_bytes: string | number;
-      mime_type: string;
-      download_count: string | number;
-      created_at: Date;
-    }>(
-      `SELECT id, original_name, size_bytes, mime_type, download_count, created_at
-       FROM files
-       WHERE collection_id = $1 AND status = 'active' AND expires_at > now()
-       ORDER BY created_at ASC`,
-      [share.collection_id],
+    if (share.file_status === "deleted" || !share.file_name) return "deleted";
+    if (!share.file_expires_at || share.file_expires_at.getTime() <= Date.now()) return "expired";
+  }
+  if (share.kind === "collection") {
+    if (!share.collection_name || share.collection_deleted_at) return "deleted";
+  }
+  return null;
+}
+
+async function markExpired(share: ShareRow): Promise<void> {
+  if (share.status === "revoked") return;
+  if (share.status !== "expired") {
+    await query(
+      "UPDATE share_links SET status = 'expired' WHERE id = $1 AND status IN ('active', 'pending') AND expires_at <= now()",
+      [share.id],
     );
-    files = result.rows.map((row) => ({
-      id: row.id,
-      name: row.original_name,
-      size: Number(row.size_bytes),
-      mimeType: row.mime_type,
-      downloadCount: Number(row.download_count),
-      createdAt: row.created_at.toISOString(),
-    }));
+  }
+  await recordShareTombstone({
+    token: share.token,
+    kind: share.kind,
+    state: "expired",
+    expiredAt: share.expires_at,
+  });
+}
+
+async function loadPublicFiles(share: ShareRow): Promise<PublicShareFile[]> {
+  if (share.kind === "file") {
+    if (!share.file_id || !share.file_name || share.file_status !== "active") return [];
+    if (!share.file_expires_at || share.file_expires_at.getTime() <= Date.now()) return [];
+    return [
+      {
+        id: share.file_id,
+        name: share.file_name,
+        size: Number(share.file_size ?? 0),
+        mimeType: share.file_mime ?? "application/octet-stream",
+        downloadCount: Number(share.file_download_count ?? 0),
+        createdAt: (share.file_created_at ?? share.session_created_at).toISOString(),
+      },
+    ];
   }
 
-  const remaining = remainingFor(share);
-  if (!reason && remaining === 0) reason = "limit_reached";
+  if (!share.collection_id || !share.collection_name || share.collection_deleted_at) return [];
+  const result = await query<{
+    id: string;
+    original_name: string;
+    size_bytes: string | number;
+    mime_type: string;
+    download_count: string | number;
+    created_at: Date;
+  }>(
+    `SELECT id, original_name, size_bytes, mime_type, download_count, created_at
+     FROM files
+     WHERE collection_id = $1 AND status = 'active' AND expires_at > now()
+     ORDER BY created_at ASC`,
+    [share.collection_id],
+  );
+  return result.rows.map((row) => ({
+    id: row.id,
+    name: row.original_name,
+    size: Number(row.size_bytes),
+    mimeType: row.mime_type,
+    downloadCount: Number(row.download_count),
+    createdAt: row.created_at.toISOString(),
+  }));
+}
 
-  const available = !reason;
+/**
+ * Public metadata. Protected resources return only a locked shell until the
+ * caller has separately verified the password.
+ */
+export async function getPublicShareInfo(
+  token: string,
+  options: { unlockProtected?: boolean } = {},
+): Promise<PublicShareInfo | null> {
+  const share = await findShare(token);
+  if (!share) {
+    const tombstone = await findTombstone(token);
+    return tombstone ? unavailableInfo(tombstone.kind, token, tombstone.state) : null;
+  }
+
+  const reason = reasonFor(share);
+  if (reason) {
+    if (reason === "expired") await markExpired(share);
+    return unavailableInfo(share.kind, token, reason);
+  }
+
+  if (share.password_hash && !options.unlockProtected) return lockedInfo(share);
+
+  const files = await loadPublicFiles(share);
+  if (files.length === 0) return unavailableInfo(share.kind, token, "empty");
+
+  const remaining = remainingFor(share);
+  if (remaining === 0) {
+    return baseInfo(share.kind, token, {
+      reason: "limit_reached",
+      downloadLimit: share.download_limit,
+      downloadCount: share.download_count,
+      remainingDownloads: 0,
+    });
+  }
+
   return {
-    available,
-    canDownload: available && files.length > 0,
-    reason,
+    available: true,
+    canDownload: true,
+    locked: false,
     kind: share.kind,
     token: share.token,
     title: share.kind === "collection" ? share.collection_name ?? "Collection" : share.file_name ?? "File",
@@ -169,34 +263,70 @@ export interface AuthorizedDownload {
   collectionName: string | null;
 }
 
-async function validateShareAccess(
-  share: ShareRow,
-  password: string | undefined,
-  ipHash: string | null,
-): Promise<void> {
-  if (share.status === "pending") throw Errors.gone("This link is not ready yet.");
-  if (share.status === "revoked") throw Errors.gone("This link has been revoked.");
-  if (share.status === "expired" || share.expires_at.getTime() <= Date.now() || share.session_expires_at.getTime() <= Date.now()) {
-    await markExpired(share.id);
-    throw Errors.gone("This link has expired.");
+function reasonError(reason: PublicShareReason): ApiError {
+  switch (reason) {
+    case "expired":
+      return new ApiError(410, "LINK_EXPIRED", "This link has expired.");
+    case "revoked":
+      return new ApiError(410, "LINK_REVOKED", "This link has been revoked.");
+    case "limit_reached":
+      return new ApiError(410, "DOWNLOAD_LIMIT_REACHED", "This link has reached its download limit.");
+    case "deleted":
+      return new ApiError(410, "LINK_DELETED", "This link is no longer available.");
+    default:
+      return new ApiError(410, "GONE", "This link is no longer available.");
   }
-  if (share.session_status === "deleted" || share.session_deleted_at) {
-    throw Errors.gone("This upload has been deleted.");
+}
+
+async function assertShareAvailable(share: ShareRow): Promise<void> {
+  const reason = reasonFor(share);
+  if (!reason) return;
+  if (reason === "expired") await markExpired(share);
+  throw reasonError(reason);
+}
+
+async function verifySharePassword(share: ShareRow, password: string | undefined, ipHash: string | null): Promise<void> {
+  if (!share.password_hash) return;
+  const key = `download_password:${share.id}:${ipHash ?? "unknown"}`;
+  const limit = await rateLimit(key, 10, 10 * 60);
+  if (!limit.ok) throw Errors.rateLimited("Too many password attempts. Try again in a few minutes.");
+  if (!password) throw new ApiError(401, "PASSWORD_REQUIRED", "This link is password protected.");
+  if (!(await verifyPassword(password, share.password_hash))) {
+    throw new ApiError(401, "INVALID_PASSWORD", "Incorrect password.");
   }
-  if (share.password_hash) {
-    const key = `download_password:${share.id}:${ipHash ?? "unknown"}`;
-    if (!password) {
-      const limit = await rateLimit(key, 10, 10 * 60);
-      if (!limit.ok) throw Errors.rateLimited("Too many password attempts. Try again in a few minutes.");
-      throw new ApiError(401, "PASSWORD_REQUIRED", "This link is password protected.");
-    }
-    const valid = await verifyPassword(password, share.password_hash);
-    if (!valid) {
-      const limit = await rateLimit(key, 10, 10 * 60);
-      if (!limit.ok) throw Errors.rateLimited("Too many password attempts. Try again in a few minutes.");
-      throw new ApiError(401, "INVALID_PASSWORD", "Incorrect password.");
-    }
-  }
+}
+
+export async function verifyShareAccess(input: {
+  token: string;
+  password?: string;
+  ipHash: string | null;
+}): Promise<void> {
+  const share = await findShare(input.token);
+  if (!share) throw Errors.notFound("This link does not exist.");
+  await assertShareAvailable(share);
+  await verifySharePassword(share, input.password, input.ipHash);
+  const info = await getPublicShareInfo(input.token, { unlockProtected: true });
+  if (!info) throw Errors.notFound("This link does not exist.");
+  if (!info.available) throw reasonError(info.reason ?? "empty");
+  if (info.files.length === 0) throw Errors.gone("There are no files available for download.");
+}
+
+export async function unlockShare(input: {
+  token: string;
+  password?: string;
+  ipHash: string | null;
+}): Promise<{ info: PublicShareInfo; unlockToken: string | null }> {
+  const share = await findShare(input.token);
+  if (!share) throw Errors.notFound("This link does not exist.");
+  await assertShareAvailable(share);
+  await verifySharePassword(share, input.password, input.ipHash);
+  const info = await getPublicShareInfo(input.token, { unlockProtected: true });
+  if (!info) throw Errors.notFound("This link does not exist.");
+  if (!info.available) throw reasonError(info.reason ?? "empty");
+  return {
+    info,
+    unlockToken: share.password_hash ? issueDownloadUnlock(share.id, share.kind) : null,
+  };
 }
 
 async function loadFiles(
@@ -209,7 +339,7 @@ async function loadFiles(
     if (!share.file_id || !share.file_name || share.file_status !== "active" || !share.file_expires_at) {
       throw Errors.gone("This file is no longer available.");
     }
-    if (share.file_expires_at.getTime() <= Date.now()) throw Errors.gone("This file has expired.");
+    if (share.file_expires_at.getTime() <= Date.now()) throw reasonError("expired");
     return [
       {
         id: share.file_id,
@@ -259,23 +389,9 @@ async function objectKeyForFile(fileId: string): Promise<string> {
   return result.rows[0].object_key;
 }
 
-export async function verifyShareAccess(input: {
-  token: string;
-  password?: string;
-  ipHash: string | null;
-}): Promise<void> {
-  const share = await findShare(input.token);
-  if (!share) throw Errors.notFound("This link does not exist.");
-  await validateShareAccess(share, input.password, input.ipHash);
-  const info = await getPublicShareInfo(input.token);
-  if (!info) throw Errors.notFound("This link does not exist.");
-  if (!info.available) throw Errors.gone("This link is no longer available.");
-  if (info.files.length === 0) throw Errors.gone("There are no files available for download.");
-}
-
 export async function authorizeDownload(input: {
   token: string;
-  password?: string;
+  unlockToken?: string;
   fileId?: string;
   all?: boolean;
   ipHash: string | null;
@@ -283,25 +399,40 @@ export async function authorizeDownload(input: {
 }): Promise<AuthorizedDownload> {
   const share = await findShare(input.token);
   if (!share) throw Errors.notFound("This link does not exist.");
-  await validateShareAccess(share, input.password, input.ipHash);
+  await assertShareAvailable(share);
+  if (share.password_hash && !verifyDownloadUnlock(input.unlockToken, share.id, share.kind)) {
+    throw new ApiError(401, "PASSWORD_REQUIRED", "Enter the password again to download this link.");
+  }
+
   const fileRows = await loadFiles(share, input.fileId, Boolean(input.all));
   const storage = getStorage();
   const streams: AuthorizedFile[] = [];
   try {
     for (const file of fileRows) {
-      const object = await storage.getObjectStream(file.key);
-      streams.push({
-        id: file.id,
-        name: file.name,
-        size: object.size || file.size,
-        mimeType: file.mime,
-        stream: object.stream,
-      });
+      try {
+        const object = await storage.getObjectStream(file.key);
+        streams.push({
+          id: file.id,
+          name: file.name,
+          size: object.size || file.size,
+          mimeType: file.mime,
+          stream: object.stream,
+        });
+      } catch (error) {
+        // A collection can still be downloaded when one object has already
+        // disappeared from storage. A single-file link must fail clearly.
+        if (share.kind === "collection" && error instanceof ApiError && error.code === "GONE") {
+          console.error("[download] collection object missing", file.id);
+          continue;
+        }
+        throw error;
+      }
     }
   } catch (error) {
     for (const file of streams) file.stream.destroy();
     throw error;
   }
+  if (streams.length === 0) throw Errors.gone("There are no files available for download.");
 
   let updated: { download_count: number; download_limit: number | null };
   try {
@@ -320,9 +451,9 @@ export async function authorizeDownload(input: {
         );
         const row = fresh.rows[0];
         if (row && row.download_limit !== null && row.download_count >= row.download_limit) {
-          throw new ApiError(410, "DOWNLOAD_LIMIT_REACHED", "This link has reached its download limit.");
+          throw reasonError("limit_reached");
         }
-        throw Errors.gone("This link is no longer available.");
+        throw reasonError("expired");
       }
       await client.query(
         "UPDATE files SET download_count = download_count + 1 WHERE id = ANY($1::uuid[])",

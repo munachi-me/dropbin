@@ -128,22 +128,22 @@ export default function HowItWorksPage() {
         <section className="grid gap-8 py-12 sm:py-16 lg:grid-cols-[0.55fr_1fr] lg:gap-16">
           <SectionHeading
             eyebrow="After the upload"
-            title="Two expiration clocks, not one."
-            description="The public link and the private management link expire independently. A share that has ended does not automatically erase your ability to clean up."
+            title="One upload, two links, one lifecycle."
+            description="The public download link and the private management link are different capabilities, but both stop at the original upload expiration. The management link can also expire earlier through its own finite lifetime or be revoked."
           />
           <div className="divide-y border-y">
             <div className="grid gap-2 py-5 sm:grid-cols-[0.45fr_1fr] sm:gap-6">
               <h3 className="text-sm font-semibold">Public download link</h3>
               <p className="text-sm leading-relaxed text-muted-foreground">
-                Stops working at the selected expiration time or when the download limit is reached. Expiration is checked
-                on every request, not only by the cleanup job.
+                Stops working at the selected expiration time, when the download limit is reached, or when you revoke it.
+                Expiration is checked on every request, not only by the cleanup job.
               </p>
             </div>
             <div className="grid gap-2 py-5 sm:grid-cols-[0.45fr_1fr] sm:gap-6">
               <h3 className="text-sm font-semibold">Private management link</h3>
               <p className="text-sm leading-relaxed text-muted-foreground">
-                Uses its own finite lifetime configured by the platform. It remains usable after the public link expires,
-                unless the upload was deleted or the management capability itself expired.
+                Uses a finite lifetime configured by the platform and is capped by the original upload expiration. It can
+                be used to delete files or add more files, but it cannot change the original expiration, limits or password.
               </p>
             </div>
             <div className="grid gap-2 py-5 sm:grid-cols-[0.45fr_1fr] sm:gap-6">

@@ -21,9 +21,9 @@ export const FREE_PLAN = {
   maxUploadSizeBytes: 50 * 1024 * 1024,
   maxFilesPerUpload: 5,
   maxCollectionSizeBytes: 50 * 1024 * 1024,
-  allowedExpirationHours: [0.25, 0.5, 1, 2],
+  allowedExpirationHours: [0.25, 0.5, 1],
   defaultExpirationHours: 1,
-  maxExpirationHours: 2,
+  maxExpirationHours: 1,
   allowedFileTypes: [] as string[],
   downloadLimits: [1, 5, 10],
   features: {

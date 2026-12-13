@@ -30,6 +30,16 @@ interface PlanRow {
 }
 
 export function mapPlan(row: PlanRow): PlanRecord {
+  const allowedExpirationHours = (row.allowed_expiration_hours ?? []).map(Number);
+  const isFree = row.slug === "free";
+  const effectiveAllowed = isFree ? allowedExpirationHours.filter((hours) => hours <= 1) : allowedExpirationHours;
+  const effectiveDefault = isFree
+    ? effectiveAllowed.includes(Number(row.default_expiration_hours))
+      ? Number(row.default_expiration_hours)
+      : effectiveAllowed.includes(1)
+        ? 1
+        : (effectiveAllowed[0] ?? 1)
+    : Number(row.default_expiration_hours);
   return {
     id: row.id,
     slug: row.slug,
@@ -42,9 +52,9 @@ export function mapPlan(row: PlanRow): PlanRecord {
     maxUploadSizeBytes: Number(row.max_upload_size_bytes),
     maxFilesPerUpload: row.max_files_per_upload,
     maxCollectionSizeBytes: Number(row.max_collection_size_bytes),
-    allowedExpirationHours: (row.allowed_expiration_hours ?? []).map(Number),
-    defaultExpirationHours: Number(row.default_expiration_hours),
-    maxExpirationHours: Number(row.max_expiration_hours),
+    allowedExpirationHours: isFree && effectiveAllowed.length === 0 ? [1] : effectiveAllowed,
+    defaultExpirationHours: effectiveDefault,
+    maxExpirationHours: isFree ? 1 : Number(row.max_expiration_hours),
     allowedFileTypes: row.allowed_file_types ?? [],
     downloadLimits: row.download_limits,
     features: row.features ?? {},

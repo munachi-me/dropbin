@@ -1,4 +1,5 @@
 import { query } from "@/lib/db";
+import { appUrl } from "@/lib/env";
 import { getEnv } from "@/lib/env";
 import { recordAudit } from "@/lib/services/audit";
 import { settingsSchema } from "@/lib/validation";
@@ -134,7 +135,7 @@ export function blockedExtensionSet(settings: PlatformSettings): Set<string> {
 
 export function publicConfig() {
   return {
-    appUrl: process.env.NEXT_PUBLIC_APP_URL?.trim() || "http://localhost:3000",
+    appUrl: appUrl(),
     storageConfigured: Boolean(getEnv().S3_BUCKET),
   };
 }

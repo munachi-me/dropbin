@@ -21,7 +21,7 @@ const sections = [
   {
     title: "Availability and expiration",
     body: [
-      "A public link stops working at its expiration time, when its download limit is reached, when it is revoked, or when no active files remain. Management links have a separate, finite lifetime.",
+      "A public link stops working at its expiration time, when its download limit is reached, when it is revoked, or when no active files remain. Management links have a finite lifetime that never extends past the original upload expiration.",
       "The service is provided as-is. The deployment operator does not guarantee permanent storage, and you should keep your own copy of any file you upload.",
     ],
   },

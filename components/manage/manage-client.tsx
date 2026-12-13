@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -14,6 +14,7 @@ import {
   FolderOpen,
   KeyRound,
   Link2,
+  Link2Off,
   Loader2,
   Lock,
   Plus,
@@ -51,17 +52,6 @@ const statusStyles: Record<string, string> = {
   deleted: "badge-muted",
 };
 
-const subscribeNoop = () => () => undefined;
-
-function normalizeUrl(url: string, origin: string): string {
-  if (!origin) return url;
-  try {
-    const parsed = new URL(url);
-    return `${origin}${parsed.pathname}`;
-  } catch {
-    return url;
-  }
-}
 
 export function ManageClient({
   token,
@@ -77,9 +67,11 @@ export function ManageClient({
   const [session, setSession] = useState(initialSession);
   const [selected, setSelected] = useState<string[]>([]);
   const [confirm, setConfirm] = useState<{ ids: string[]; label: string } | null>(null);
+  const [revokeConfirm, setRevokeConfirm] = useState(false);
+  const [revoking, setRevoking] = useState(false);
+  const [revokeError, setRevokeError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const origin = useSyncExternalStore(subscribeNoop, () => window.location.origin, () => "");
   const [addQueue, setAddQueue] = useState<AddItem[]>([]);
   const [addPhase, setAddPhase] = useState<AddPhase>("idle");
   const [addError, setAddError] = useState<string | null>(null);
@@ -93,7 +85,8 @@ export function ManageClient({
     addQueueRef.current = addQueue;
   }, [addQueue]);
 
-  const publicLinks = session.shareLinks.filter((link) => link.status !== "revoked");
+  const publicLinks = session.shareLinks;
+  const activePublicLinks = session.shareLinks.filter((link) => link.status === "active");
   const selectedAll = session.files.length > 0 && selected.length === session.files.length;
   const addBusy = addPhase === "uploading" || addPhase === "completing";
   const addBytes = addQueue.reduce((sum, item) => sum + item.file.size, 0);
@@ -160,6 +153,38 @@ export function ManageClient({
     } finally {
       setDeleting(false);
       setConfirm(null);
+    }
+  }
+
+  async function revokePublicLink() {
+    setRevoking(true);
+    setRevokeError(null);
+    try {
+      const response = await fetch(`/api/manage/${token}/revoke`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      const body = (await response.json().catch(() => null)) as
+        | { error?: { message?: string }; revoked?: number; session?: ManagedSession }
+        | null;
+      if (!response.ok || !body?.session) {
+        setRevokeError(body?.error?.message ?? "The public link could not be revoked.");
+        return;
+      }
+      setSession(body.session);
+      setSelected([]);
+      setRevokeConfirm(false);
+      toast({
+        title: "Public link revoked",
+        description: "Recipients can no longer open or download from the public link. Your files were not deleted.",
+        variant: "success",
+      });
+      router.refresh();
+    } catch {
+      setRevokeError("Network error. Please try again.");
+    } finally {
+      setRevoking(false);
     }
   }
 
@@ -422,7 +447,11 @@ export function ManageClient({
               <KeyRound className="size-3" />
               Private management
             </span>
-            {session.publicLinkExpired ? <span className="badge badge-danger">Public link expired</span> : null}
+            <span className="badge badge-muted">Upload {session.status}</span>
+            {session.publicLinkStatus === "active" ? <span className="badge badge-success">Public link active</span> : null}
+            {session.publicLinkStatus === "revoked" ? <span className="badge badge-danger">Public link revoked</span> : null}
+            {session.publicLinkStatus === "expired" ? <span className="badge badge-warning">Public link expired</span> : null}
+            {session.publicLinkStatus === "none" ? <span className="badge badge-muted">No public link</span> : null}
             {session.collection ? <span className="badge badge-muted">Collection</span> : <span className="badge badge-muted">Single file</span>}
           </div>
           <h1 className="mt-3 text-balance text-2xl font-semibold tracking-tight sm:text-3xl">
@@ -433,8 +462,8 @@ export function ManageClient({
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
-          {publicLinks[0] ? (
-            <Link href={normalizeUrl(publicLinks[0].url, origin)} target="_blank" className="btn btn-secondary">
+          {activePublicLinks[0] ? (
+            <Link href={activePublicLinks[0].url} target="_blank" className="btn btn-secondary">
               <ExternalLink className="size-4" />
               View public page
             </Link>
@@ -693,25 +722,35 @@ export function ManageClient({
               Public download link
             </h2>
             {publicLinks.length === 0 ? (
-              <p className="mt-2 text-xs text-muted-foreground">No active public link is associated with this upload.</p>
+              <p className="mt-2 text-xs text-muted-foreground">No public link is associated with this upload.</p>
             ) : (
               <div className="mt-3 space-y-3">
                 {publicLinks.map((link) => {
-                  const url = normalizeUrl(link.url, origin);
+                  const active = link.status === "active";
                   return (
                     <div key={link.id} className="rounded-[3px] border bg-muted/20 p-3">
                       <div className="flex items-center justify-between gap-2">
                         <span className="badge badge-muted">{link.kind === "collection" ? "Collection" : "File"}</span>
-                        <span className={cn("badge", link.status === "active" ? "badge-success" : "badge-warning")}>{link.status}</span>
+                        <span className={cn("badge", active ? "badge-success" : link.status === "revoked" ? "badge-danger" : "badge-warning")}>
+                          {link.status}
+                        </span>
                       </div>
-                      <input readOnly value={url} className="input mono mt-2 text-[11px]" onFocus={(event) => event.currentTarget.select()} />
-                      <div className="mt-2 flex gap-2">
-                        <CopyButton value={url} label="Copy" size="sm" />
-                        <Link href={url} target="_blank" className="btn btn-secondary btn-sm">
-                          <ArrowUpRight className="size-3.5" />
-                          Open
-                        </Link>
-                      </div>
+                      {active ? (
+                        <>
+                          <input readOnly value={link.url} className="input mono mt-2 text-[11px]" onFocus={(event) => event.currentTarget.select()} />
+                          <div className="mt-2 flex gap-2">
+                            <CopyButton value={link.url} label="Copy" size="sm" />
+                            <Link href={link.url} target="_blank" className="btn btn-secondary btn-sm">
+                              <ArrowUpRight className="size-3.5" />
+                              Open
+                            </Link>
+                          </div>
+                        </>
+                      ) : (
+                        <p className="mt-2 text-xs text-muted-foreground">
+                          This link is {link.status} and cannot be opened or copied. Files were not deleted.
+                        </p>
+                      )}
                       <p className="mt-2 text-[11px] text-muted-foreground">
                         Expires {formatDate(link.expiresAt)} ·{" "}
                         {link.downloadLimit === null ? "Unlimited downloads" : `${link.downloadCount} of ${link.downloadLimit} used`}
@@ -719,6 +758,23 @@ export function ManageClient({
                     </div>
                   );
                 })}
+                {session.publicLinkStatus === "active" ? (
+                  <button type="button" onClick={() => setRevokeConfirm(true)} className="btn btn-danger btn-sm w-full">
+                    <Link2Off className="size-3.5" />
+                    Revoke public link
+                  </button>
+                ) : null}
+                {session.publicLinkStatus === "revoked" ? (
+                  <p className="rounded-[3px] border border-destructive/20 bg-destructive/5 p-2 text-[11px] leading-relaxed text-destructive">
+                    Public sharing is revoked. Recipients cannot open this link or download files. Files remain in storage
+                    until you delete them or the upload expires.
+                  </p>
+                ) : null}
+                {revokeError ? (
+                  <p role="alert" className="rounded-[3px] border border-destructive/30 bg-destructive/5 p-2 text-[11px] text-destructive">
+                    {revokeError}
+                  </p>
+                ) : null}
                 <p className="flex items-start gap-1.5 text-[11px] text-muted-foreground">
                   <ShieldCheck className="mt-0.5 size-3.5 shrink-0 text-success" />
                   Adding files does not change this link or its original settings.
@@ -787,8 +843,8 @@ export function ManageClient({
 
           <div className="flex items-start gap-2 text-xs text-muted-foreground">
             <Clock3 className="mt-0.5 size-3.5 shrink-0" />
-            The public link and this management link expire separately. This management link remains usable after the public
-            link ends, unless the upload is deleted or management access expires.
+            Public access and this management link end together at the original upload expiry. Adding files never extends
+            either one.
           </div>
         </aside>
       </div>
@@ -806,6 +862,17 @@ export function ManageClient({
         danger
         pending={deleting}
         onConfirm={() => (confirm ? deleteFiles(confirm.ids) : undefined)}
+      />
+
+      <ConfirmDialog
+        open={revokeConfirm}
+        onOpenChange={(open) => !open && setRevokeConfirm(false)}
+        title="Revoke the public link?"
+        description="Recipients will immediately lose access to the public page and downloads. The files stay in storage and you can still manage or delete them until the upload expires. This cannot be undone from this page."
+        confirmLabel="Revoke public link"
+        danger
+        pending={revoking}
+        onConfirm={() => void revokePublicLink()}
       />
     </div>
   );

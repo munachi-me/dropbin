@@ -62,6 +62,10 @@ export const passwordSchema = z.object({
   password: z.string().max(128).optional(),
 });
 
+export const downloadAuthSchema = z.object({
+  unlock: z.string().max(2048).optional(),
+});
+
 export const adminLoginSchema = z.object({
   username: z.string().trim().min(1).max(80),
   password: z.string().min(1).max(200),
