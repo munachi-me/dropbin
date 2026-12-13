@@ -268,7 +268,7 @@ If you change `NEXT_PUBLIC_APP_URL`, no database rewrite is required. Existing t
 
 The repository includes:
 
-- `tests/integration.test.ts` — 34 service-level integration tests against an isolated test PostgreSQL database and test S3 bucket.
+- `tests/integration.test.ts` — 35 service-level integration tests against an isolated test PostgreSQL database and test S3 bucket.
 - `tests/http.test.ts` — 10 HTTP end-to-end tests. They are skipped unless `DROPBIN_TEST_BASE_URL` points at a running server.
 
 Verified commands:
