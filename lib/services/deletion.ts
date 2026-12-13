@@ -2,7 +2,7 @@ import type { PoolClient } from "pg";
 import { query, withTransaction } from "@/lib/db";
 import { getStorage } from "@/lib/storage";
 import { recordAudit } from "@/lib/services/audit";
-import { recordShareTombstone } from "@/lib/services/tombstones";
+import { ensureTombstoneTable, recordShareTombstone } from "@/lib/services/tombstones";
 
 export type DeletionReason = "expired" | "guest_delete" | "admin_delete" | "collection_delete" | "aborted";
 
@@ -143,6 +143,7 @@ export async function attemptDeletionJob(jobId: string): Promise<{ ok: boolean; 
     return { ok: true };
   }
 
+  await ensureTombstoneTable();
   await query("UPDATE deletion_jobs SET status = 'processing' WHERE id = $1", [jobId]);
   try {
     await getStorage().deleteObject(job.object_key);
@@ -165,6 +166,7 @@ export async function deleteFilesByIds(input: {
   adminId?: string | null;
   ipHash?: string | null;
 }): Promise<FileDeletionResult[]> {
+  await ensureTombstoneTable();
   const jobs = await withTransaction(async (client) => {
     const filesResult = await client.query<FileForDeletion>(
       `SELECT id, original_name AS name, object_key, status, upload_session_id, collection_id
