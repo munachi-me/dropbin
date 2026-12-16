@@ -1,23 +1,35 @@
 import { Mail } from "lucide-react";
+import { ClearRecordsButton } from "@/components/admin/clear-records-button";
 import { AdminPageHeader, EmptyState, Pagination } from "@/components/admin/ui";
 import { requirePageAdmin } from "@/lib/auth/admin";
 import { listContactMessages } from "@/lib/services/contact";
+import { getClearCounts } from "@/lib/services/records";
 import { formatDate } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Contact messages" };
 
 export default async function AdminContactPage({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
-  await requirePageAdmin("contact.view");
+  const admin = await requirePageAdmin("contact.view");
   const params = await searchParams;
   const page = Math.max(1, Number(params.page ?? 1) || 1);
-  const result = await listContactMessages(page, 25);
+  const [result, counts] = await Promise.all([listContactMessages(page, 25), getClearCounts("contact")]);
 
   return (
     <div className="space-y-5">
       <AdminPageHeader
         title="Contact messages"
         description="Messages submitted through the public contact form. Never send passwords or private links through this form."
+        actions={
+          <ClearRecordsButton
+            endpoint="/api/admin/contact/clear"
+            recordLabel="contact messages"
+            description="All contact form messages will be permanently removed. Uploads, files, share links, download events and audit records are not affected."
+            scopes={["all"]}
+            counts={{ filtered: counts.eligible, all: counts.eligible }}
+            canClear={admin.permissions.includes("records.clear")}
+          />
+        }
       />
       <section className="border overflow-hidden">
         <div className="flex items-center justify-between border-b px-4 py-3">

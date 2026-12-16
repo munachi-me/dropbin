@@ -47,7 +47,7 @@ export default async function AdminDashboardPage({ searchParams }: { searchParam
         <StatCard label="Total uploads" value={data.stats.totalUploads} hint="Completed sessions" href="/admin/uploads" />
         <StatCard label="Active files" value={data.stats.activeFiles} hint="Available for download" href="/admin/files?status=active" />
         <StatCard label="Active collections" value={data.stats.activeCollections} hint="With active files" href="/admin/collections" />
-        <StatCard label="Total downloads" value={data.stats.totalDownloads} hint="Successful events" />
+        <StatCard label="Total downloads" value={data.stats.totalDownloads} hint="Successful events" href="/admin/downloads" />
         <StatCard
           label="Storage used"
           value={formatBytes(data.stats.storageUsed)}

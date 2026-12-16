@@ -1,8 +1,10 @@
 import { AlertTriangle, CheckCircle2, Clock3, HardDrive, Trash2 } from "lucide-react";
+import { ClearRecordsButton } from "@/components/admin/clear-records-button";
 import { CleanupActions, RetryJobButton } from "@/components/admin/cleanup-actions";
 import { AdminPageHeader, EmptyState, StatCard, StatusBadge } from "@/components/admin/ui";
 import { requirePageAdmin } from "@/lib/auth/admin";
 import { getCleanupOverview } from "@/lib/services/cleanup";
+import { getClearCounts } from "@/lib/services/records";
 import { formatDate } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -10,8 +12,13 @@ export const metadata = { title: "Cleanup" };
 
 export default async function AdminCleanupPage() {
   const admin = await requirePageAdmin("cleanup.view");
-  const overview = await getCleanupOverview();
+  const [overview, jobCounts, runCounts] = await Promise.all([
+    getCleanupOverview(),
+    getClearCounts("deletion_jobs"),
+    getClearCounts("cleanup_runs"),
+  ]);
   const canRun = admin.permissions.includes("cleanup.run");
+  const canClear = admin.permissions.includes("records.clear");
 
   return (
     <div className="space-y-5">
@@ -95,9 +102,19 @@ export default async function AdminCleanupPage() {
       </section>
 
       <section className="border overflow-hidden">
-        <div className="border-b px-4 py-3">
-          <h2 className="text-sm font-semibold">Failed deletion jobs</h2>
-          <p className="text-xs text-muted-foreground">Metadata is retained so storage deletion can be retried safely.</p>
+        <div className="flex flex-col gap-2 border-b px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-sm font-semibold">Failed deletion jobs</h2>
+            <p className="text-xs text-muted-foreground">Metadata is retained so storage deletion can be retried safely.</p>
+          </div>
+          <ClearRecordsButton
+            endpoint="/api/admin/cleanup/deletion-jobs/clear"
+            recordLabel="deletion jobs"
+            description="Only completed deletion jobs are cleared. Pending, processing and failed jobs remain, including their object keys and error details, so failed storage deletions can still be retried."
+            scopes={["all"]}
+            counts={{ filtered: jobCounts.eligible, all: jobCounts.eligible }}
+            canClear={canClear}
+          />
         </div>
         {overview.failedJobs.length === 0 ? (
           <div className="p-5">
@@ -139,8 +156,19 @@ export default async function AdminCleanupPage() {
       </section>
 
       <section className="border overflow-hidden">
-        <div className="border-b px-4 py-3">
-          <h2 className="text-sm font-semibold">Recent cleanup runs</h2>
+        <div className="flex flex-col gap-2 border-b px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-sm font-semibold">Recent cleanup runs</h2>
+            <p className="text-xs text-muted-foreground">Finished cleanup history. Audit entries are not removed by this action.</p>
+          </div>
+          <ClearRecordsButton
+            endpoint="/api/admin/cleanup/runs/clear"
+            recordLabel="cleanup runs"
+            description="Only completed, partial or failed cleanup runs that have finished are cleared. A currently running cleanup is retained."
+            scopes={["all"]}
+            counts={{ filtered: runCounts.eligible, all: runCounts.eligible }}
+            canClear={canClear}
+          />
         </div>
         {overview.recentRuns.length === 0 ? (
           <p className="p-5 text-sm text-muted-foreground">No runs recorded.</p>

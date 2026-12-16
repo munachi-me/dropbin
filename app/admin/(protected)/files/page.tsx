@@ -4,6 +4,7 @@ import { AdminFilesTable } from "@/components/admin/admin-files-table";
 import { AdminPageHeader, EmptyState, Pagination } from "@/components/admin/ui";
 import { requirePageAdmin } from "@/lib/auth/admin";
 import { listFiles, type FileKindFilter, type FileStatusFilter } from "@/lib/services/admin-files";
+import { getClearCounts } from "@/lib/services/records";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Files" };
@@ -23,14 +24,19 @@ export default async function AdminFilesPage({
   const kind = KINDS.has(params.kind ?? "") ? params.kind! : "all";
   const sort = SORTS.has(params.sort ?? "") ? params.sort! : "newest";
   const page = Math.max(1, Number(params.page ?? 1) || 1);
-  const result = await listFiles({
-    search: params.q?.trim() || undefined,
-    status: status as FileStatusFilter,
-    kind: kind as FileKindFilter,
-    sort: sort as "newest" | "oldest" | "largest" | "expiring",
-    page,
-    pageSize: 25,
-  });
+  const filters = { q: params.q?.trim() || undefined, status, kind };
+  const [result, filteredCounts, allCounts] = await Promise.all([
+    listFiles({
+      search: filters.q,
+      status: status as FileStatusFilter,
+      kind: kind as FileKindFilter,
+      sort: sort as "newest" | "oldest" | "largest" | "expiring",
+      page,
+      pageSize: 25,
+    }),
+    getClearCounts("files", filters),
+    getClearCounts("files"),
+  ]);
 
   return (
     <div className="space-y-5">
@@ -127,6 +133,10 @@ export default async function AdminFilesPage({
               files={result.files}
               canDelete={admin.permissions.includes("files.delete")}
               canRetry={admin.permissions.includes("cleanup.run")}
+              canClear={admin.permissions.includes("records.clear")}
+              clearFilters={filters}
+              clearFilteredCount={filteredCounts.eligible}
+              clearAllCount={allCounts.eligible}
             />
             <Pagination
               basePath="/admin/files"

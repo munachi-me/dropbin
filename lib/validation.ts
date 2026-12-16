@@ -58,6 +58,36 @@ export const deleteFilesSchema = z.object({
   fileIds: z.array(z.string().uuid()).min(1).max(100),
 });
 
+export const clearRecordsSchema = z
+  .object({
+    scope: z.enum(["selected", "filtered", "all"]),
+    ids: z.array(z.string().uuid()).max(100).optional(),
+    filters: z
+      .object({
+        q: z.string().trim().max(200).optional(),
+        status: z.string().trim().max(40).optional(),
+        mode: z.string().trim().max(20).optional(),
+        kind: z.string().trim().max(20).optional(),
+        includeDeleted: z.union([z.boolean(), z.literal("1"), z.literal("0")]).optional(),
+        action: z.string().trim().max(120).optional(),
+        adminId: z.string().uuid().optional(),
+      })
+      .optional(),
+    confirmation: z.string().max(40).optional(),
+  })
+  .superRefine((value, context) => {
+    if (value.scope === "selected" && (!value.ids || value.ids.length === 0)) {
+      context.addIssue({ code: "custom", path: ["ids"], message: "Select at least one record." });
+    }
+    if (value.scope === "all" && value.confirmation !== "CLEAR RECORDS") {
+      context.addIssue({
+        code: "custom",
+        path: ["confirmation"],
+        message: 'Type "CLEAR RECORDS" to confirm clearing all eligible records.',
+      });
+    }
+  });
+
 export const passwordSchema = z.object({
   password: z.string().max(128).optional(),
 });

@@ -3,10 +3,12 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, ExternalLink, FolderOpen, Link2 } from "lucide-react";
 import { AdminCollectionActions } from "@/components/admin/admin-collection-actions";
 import { AdminFilesTable } from "@/components/admin/admin-files-table";
+import { ClearRecordsButton } from "@/components/admin/clear-records-button";
 import { AdminPageHeader, StatusBadge } from "@/components/admin/ui";
 import { AdminRevokeButton } from "@/components/admin/admin-revoke-button";
 import { requirePageAdmin } from "@/lib/auth/admin";
 import { getCollectionDetail } from "@/lib/services/admin-files";
+import { getClearCounts } from "@/lib/services/records";
 import { ApiError } from "@/lib/errors";
 import { formatBytes, formatDate } from "@/lib/utils";
 
@@ -26,6 +28,11 @@ export default async function AdminCollectionDetailPage({ params }: { params: Pr
   const { collection, files, links } = detail;
   const canDelete = admin.permissions.includes("collections.delete");
   const canRevoke = admin.permissions.includes("links.revoke");
+  const clearCounts = await getClearCounts("collections", { q: collection.id, includeDeleted: true });
+  const selectedForClear =
+    collection.deletedAt || collection.sessionStatus === "expired" || collection.sessionStatus === "deleted"
+      ? [collection.id]
+      : [];
 
   return (
     <div className="space-y-5">
@@ -36,7 +43,20 @@ export default async function AdminCollectionDetailPage({ params }: { params: Pr
       <AdminPageHeader
         title={collection.name}
         description={`${collection.fileCount} files · ${formatBytes(collection.totalBytes)} · created ${formatDate(collection.createdAt)}`}
-        actions={<AdminCollectionActions collectionId={collection.id} name={collection.name} canDelete={canDelete} />}
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <AdminCollectionActions collectionId={collection.id} name={collection.name} canDelete={canDelete} />
+            <ClearRecordsButton
+              endpoint="/api/admin/collections/clear"
+              recordLabel="collection record"
+              description="Only a collection from an expired or deleted upload with no retained files, unresolved deletion jobs or live links can be cleared. The upload session and any storage objects are not deleted by this action."
+              selectedIds={selectedForClear}
+              counts={{ selected: selectedForClear.length, filtered: clearCounts.eligible, all: clearCounts.eligible }}
+              canClear={admin.permissions.includes("records.clear")}
+              redirectTo="/admin/collections"
+            />
+          </div>
+        }
       />
 
       <div className="grid gap-5 xl:grid-cols-[1.4fr_1fr]">
@@ -77,7 +97,7 @@ export default async function AdminCollectionDetailPage({ params }: { params: Pr
                         <span className="badge badge-muted">{link.kind}</span>
                         <StatusBadge status={link.status} />
                       </div>
-                      <input readOnly value={link.url} className="input mono mt-2 text-[11px]" onFocus={(event) => event.currentTarget.select()} />
+                      <input readOnly value={link.url} className="input mono mt-2 text-[11px]" />
                       <p className="mt-1 text-[11px] text-muted-foreground">
                         Expires {formatDate(link.expiresAt)} ·{" "}
                         {link.downloadLimit === null ? `${link.downloadCount} downloads` : `${link.downloadCount} of ${link.downloadLimit} used`}

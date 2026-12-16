@@ -3,10 +3,12 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, ExternalLink, FolderOpen, Link2 } from "lucide-react";
 import { AdminUploadActions } from "@/components/admin/admin-upload-actions";
 import { AdminFilesTable } from "@/components/admin/admin-files-table";
+import { ClearRecordsButton } from "@/components/admin/clear-records-button";
 import { AdminPageHeader, StatusBadge } from "@/components/admin/ui";
 import { AdminRevokeButton } from "@/components/admin/admin-revoke-button";
 import { requirePageAdmin } from "@/lib/auth/admin";
 import { getUploadDetail } from "@/lib/services/admin-files";
+import { getClearCounts } from "@/lib/services/records";
 import { ApiError } from "@/lib/errors";
 import { formatBytes, formatDate } from "@/lib/utils";
 
@@ -26,6 +28,8 @@ export default async function AdminUploadDetailPage({ params }: { params: Promis
   const { upload, files, links } = detail;
   const canDelete = admin.permissions.includes("files.delete");
   const canRevoke = admin.permissions.includes("links.revoke");
+  const clearCounts = await getClearCounts("uploads", { q: upload.id });
+  const selectedForClear = upload.status === "expired" || upload.status === "deleted" ? [upload.id] : [];
 
   return (
     <div className="space-y-5">
@@ -37,11 +41,22 @@ export default async function AdminUploadDetailPage({ params }: { params: Promis
         title={upload.collectionName ?? `${upload.fileCount}-file upload`}
         description={`${upload.mode} upload · ${upload.fileCount} files · ${formatBytes(upload.totalBytes)} · created ${formatDate(upload.createdAt)}`}
         actions={
-          <AdminUploadActions
-            uploadId={upload.id}
-            label={upload.collectionName ?? `${upload.fileCount}-file upload`}
-            canDelete={canDelete}
-          />
+          <div className="flex flex-wrap gap-2">
+            <AdminUploadActions
+              uploadId={upload.id}
+              label={upload.collectionName ?? `${upload.fileCount}-file upload`}
+              canDelete={canDelete}
+            />
+            <ClearRecordsButton
+              endpoint="/api/admin/uploads/clear"
+              recordLabel="upload record"
+              description="Only an expired or deleted session with no retained files, unresolved deletion jobs or live links can be cleared. The action removes the session's completed links, management tokens, download events and completed jobs, but never a storage object."
+              selectedIds={selectedForClear}
+              counts={{ selected: selectedForClear.length, filtered: clearCounts.eligible, all: clearCounts.eligible }}
+              canClear={admin.permissions.includes("records.clear")}
+              redirectTo="/admin/uploads"
+            />
+          </div>
         }
       />
 
@@ -80,7 +95,7 @@ export default async function AdminUploadDetailPage({ params }: { params: Promis
                         <span className="badge badge-muted">{link.kind}</span>
                         <StatusBadge status={link.status} />
                       </div>
-                      <input readOnly value={link.url} className="input mono mt-2 text-[11px]" onFocus={(event) => event.currentTarget.select()} />
+                      <input readOnly value={link.url} className="input mono mt-2 text-[11px]" />
                       <p className="mt-1 text-[11px] text-muted-foreground">
                         Expires {formatDate(link.expiresAt)} ·{" "}
                         {link.downloadLimit === null ? `${link.downloadCount} downloads` : `${link.downloadCount} of ${link.downloadLimit} used`}

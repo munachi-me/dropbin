@@ -4,20 +4,30 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertCircle, ExternalLink, RotateCcw, Trash2 } from "lucide-react";
+import { ClearRecordsButton } from "@/components/admin/clear-records-button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { StatusBadge } from "@/components/admin/ui";
 import { useToast } from "@/components/ui/toast";
 import { formatBytes, formatDate } from "@/lib/utils";
 import type { AdminFile } from "@/lib/services/admin-files";
+import type { ClearFilters } from "@/lib/services/records";
 
 export function AdminFilesTable({
   files,
   canDelete,
   canRetry,
+  canClear = false,
+  clearFilters = {},
+  clearFilteredCount = 0,
+  clearAllCount = 0,
 }: {
   files: AdminFile[];
   canDelete: boolean;
   canRetry: boolean;
+  canClear?: boolean;
+  clearFilters?: ClearFilters;
+  clearFilteredCount?: number;
+  clearAllCount?: number;
 }) {
   const router = useRouter();
   const { toast } = useToast();
@@ -235,6 +245,16 @@ export function AdminFilesTable({
           <Trash2 className="size-3.5" />
           Delete selected {selected.length > 0 ? `(${selected.length})` : ""}
         </button>
+        <ClearRecordsButton
+          endpoint="/api/admin/files/clear"
+          recordLabel="file records"
+          description="Only file records whose storage objects are confirmed deleted are eligible. Active or expired files whose objects still exist, files with unresolved deletion jobs, and files with live links remain. Clearing metadata never deletes a storage object."
+          filters={clearFilters}
+          selectedIds={selected}
+          counts={{ selected: selected.length, filtered: clearFilteredCount, all: clearAllCount }}
+          canClear={canClear}
+          onCleared={() => setSelected([])}
+        />
         <span className="text-xs text-muted-foreground">Admin deletion does not require the guest management link.</span>
       </div>
 

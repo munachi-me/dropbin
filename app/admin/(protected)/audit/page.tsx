@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { ScrollText, Search } from "lucide-react";
+import { ClearRecordsButton } from "@/components/admin/clear-records-button";
 import { AdminPageHeader, EmptyState, Pagination } from "@/components/admin/ui";
 import { requirePageAdmin } from "@/lib/auth/admin";
 import { listAudit } from "@/lib/services/audit";
+import { getClearCounts } from "@/lib/services/records";
 import { formatDate } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -22,22 +24,41 @@ export default async function AdminAuditPage({
 }: {
   searchParams: Promise<{ q?: string; action?: string; adminId?: string; page?: string }>;
 }) {
-  await requirePageAdmin("audit.view");
+  const admin = await requirePageAdmin("audit.view");
   const params = await searchParams;
   const page = Math.max(1, Number(params.page ?? 1) || 1);
-  const result = await listAudit({
-    page,
-    pageSize: 30,
-    search: params.q?.trim() || undefined,
+  const filters = {
+    q: params.q?.trim() || undefined,
     action: params.action?.trim() || undefined,
     adminId: params.adminId?.trim() || undefined,
-  });
+  };
+  const [result, filteredCounts, allCounts] = await Promise.all([
+    listAudit({
+      page,
+      pageSize: 30,
+      search: filters.q,
+      action: filters.action,
+      adminId: filters.adminId,
+    }),
+    getClearCounts("audit", filters),
+    getClearCounts("audit"),
+  ]);
 
   return (
     <div className="space-y-5">
       <AdminPageHeader
         title="Audit log"
         description="Server-recorded administrative and guest actions. Private management tokens and passwords are never written to this log."
+        actions={
+          <ClearRecordsButton
+            endpoint="/api/admin/audit/clear"
+            recordLabel="audit entries"
+            description="Only audit entries older than 90 days are eligible. Administrator, audit, security and clear-records actions are always retained, as are recent entries, so security investigations and essential accountability are preserved."
+            filters={filters}
+            counts={{ filtered: filteredCounts.eligible, all: allCounts.eligible }}
+            canClear={admin.permissions.includes("audit.clear")}
+          />
+        }
       />
 
       <form method="get" action="/admin/audit" className="border flex flex-col gap-3 p-4 sm:flex-row sm:items-end">

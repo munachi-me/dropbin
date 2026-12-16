@@ -15,8 +15,10 @@ export const PERMISSIONS = [
   { key: "settings.view", description: "View platform settings" },
   { key: "settings.manage", description: "Change platform settings" },
   { key: "audit.view", description: "View audit logs" },
+  { key: "audit.clear", description: "Clear eligible historical audit entries" },
   { key: "analytics.view", description: "View usage analytics" },
   { key: "contact.view", description: "View contact messages" },
+  { key: "records.clear", description: "Clear eligible historical operational records" },
 ] as const;
 
 export type PermissionKey = (typeof PERMISSIONS)[number]["key"];
@@ -51,6 +53,7 @@ export const ROLE_DEFINITIONS: Record<
       "cleanup.view",
       "cleanup.run",
       "analytics.view",
+      "records.clear",
     ],
   },
   support: {

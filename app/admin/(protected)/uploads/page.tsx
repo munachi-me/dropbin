@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { Search, UploadCloud } from "lucide-react";
+import { ClearRecordsButton } from "@/components/admin/clear-records-button";
 import { AdminPageHeader, EmptyState, Pagination, StatusBadge } from "@/components/admin/ui";
 import { requirePageAdmin } from "@/lib/auth/admin";
 import { listUploads } from "@/lib/services/admin-files";
+import { getClearCounts } from "@/lib/services/records";
 import { formatBytes, formatDate } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -13,24 +15,39 @@ export default async function AdminUploadsPage({
 }: {
   searchParams: Promise<{ q?: string; status?: string; mode?: string; page?: string }>;
 }) {
-  await requirePageAdmin("uploads.view");
+  const admin = await requirePageAdmin("uploads.view");
   const params = await searchParams;
   const page = Math.max(1, Number(params.page ?? 1) || 1);
   const status = params.status ?? "all";
   const mode = params.mode ?? "all";
-  const result = await listUploads({
-    search: params.q?.trim() || undefined,
-    status,
-    mode,
-    page,
-    pageSize: 25,
-  });
+  const filters = { q: params.q?.trim() || undefined, status, mode };
+  const [result, filteredCounts, allCounts] = await Promise.all([
+    listUploads({
+      search: filters.q,
+      status,
+      mode,
+      page,
+      pageSize: 25,
+    }),
+    getClearCounts("uploads", filters),
+    getClearCounts("uploads"),
+  ]);
 
   return (
     <div className="space-y-5">
       <AdminPageHeader
         title="Uploads"
         description="Upload sessions across the platform, including sessions whose guest management links have expired."
+        actions={
+          <ClearRecordsButton
+            endpoint="/api/admin/uploads/clear"
+            recordLabel="upload sessions"
+            description="Only expired or deleted sessions whose files are confirmed deleted, whose deletion jobs are resolved, and whose public links are no longer live can be cleared. Active uploads, retained files, live links, failed deletion jobs, and retry metadata remain. Clearing also removes the session's completed links, management tokens and download events; no storage object is deleted by this action."
+            filters={filters}
+            counts={{ filtered: filteredCounts.eligible, all: allCounts.eligible }}
+            canClear={admin.permissions.includes("records.clear")}
+          />
+        }
       />
 
       <form method="get" action="/admin/uploads" className="border flex flex-col gap-3 p-4 lg:flex-row lg:items-end">

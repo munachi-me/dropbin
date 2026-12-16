@@ -584,6 +584,15 @@ run("HTTP application", () => {
     expect(cleanup.data.status).toMatch(/^(completed|partial)$/);
 
     const target = files.data.files[0];
+    for (const path of [
+      `/admin/files/${target.id}`,
+      `/admin/uploads/${target.sessionId}`,
+      ...(target.collectionId ? [`/admin/collections/${target.collectionId}`] : []),
+    ]) {
+      const detailPage = await fetch(`${BASE}${path}`, { headers: { cookie } });
+      expect(detailPage.status, path).toBe(200);
+      expect(await detailPage.text(), path).toContain("Clear records");
+    }
     const deleted = await request(`/api/admin/files/${target.id}`, { method: "DELETE", headers: { cookie } });
     expect(deleted.status).toBe(200);
     expect(deleted.data.results[0].status).toBe("deleted");
@@ -612,5 +621,42 @@ run("HTTP application", () => {
     }
     const files = await request("/api/admin/files");
     expect(files.status).toBe(401);
+    const clear = await request("/api/admin/files/clear", {
+      method: "POST",
+      body: JSON.stringify({ scope: "all", confirmation: "CLEAR RECORDS" }),
+    });
+    expect(clear.status).toBe(401);
+  });
+
+  it("requires confirmation and exposes clear records pages to authorized admins", async () => {
+    const login = await request("/api/admin/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ username: process.env.ADMIN_USERNAME, password: process.env.ADMIN_PASSWORD }),
+    });
+    expect(login.status).toBe(200);
+    const cookie = login.headers.get("set-cookie")!.split(";")[0];
+
+    const missingPhrase = await request("/api/admin/contact/clear", {
+      method: "POST",
+      headers: { cookie },
+      body: JSON.stringify({ scope: "all" }),
+    });
+    expect(missingPhrase.status).toBe(400);
+    expect(missingPhrase.data.error.code).toBe("VALIDATION_ERROR");
+
+    const clear = await request("/api/admin/downloads/clear", {
+      method: "POST",
+      headers: { cookie },
+      body: JSON.stringify({ scope: "all", confirmation: "CLEAR RECORDS" }),
+    });
+    expect(clear.status).toBe(200);
+    expect(clear.data).toMatchObject({ resource: "downloads", scope: "all" });
+    expect(typeof clear.data.cleared).toBe("number");
+
+    for (const path of ["/admin/downloads", "/admin/files", "/admin/uploads", "/admin/collections", "/admin/audit", "/admin/cleanup", "/admin/contact"]) {
+      const page = await fetch(`${BASE}${path}`, { headers: { cookie } });
+      expect(page.status, path).toBe(200);
+      expect(await page.text(), path).toContain("Clear records");
+    }
   });
 });

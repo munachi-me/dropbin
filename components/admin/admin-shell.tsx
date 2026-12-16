@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import {
   ArrowUpRight,
   CreditCard,
+  Download,
   Files,
   FolderOpen,
   LayoutDashboard,
@@ -33,6 +34,7 @@ const groups = [
       { href: "/admin/files", label: "Files", icon: Files, permission: "files.view" },
       { href: "/admin/collections", label: "Collections", icon: FolderOpen, permission: "collections.view" },
       { href: "/admin/uploads", label: "Uploads", icon: UploadCloud, permission: "uploads.view" },
+      { href: "/admin/downloads", label: "Downloads", icon: Download, permission: "analytics.view" },
       { href: "/admin/cleanup", label: "Cleanup", icon: Trash2, permission: "cleanup.view" },
     ],
   },

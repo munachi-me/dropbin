@@ -13,7 +13,8 @@ The application is built with Next.js App Router, TypeScript, Neon PostgreSQL an
   - `/manage/[token]` for the private uploader management page.
 - Public download pages with file details, password entry when required, expiry and download-limit information, individual downloads, collection ZIP downloads and download-all.
 - Private management that can delete one or many files and add files to an existing collection. Original settings cannot be changed after completion.
-- Separate `/admin` application with initial super-admin, additional administrators, roles, permissions, audit history, global file and collection management, deletion retry and cleanup monitoring.
+- Separate `/admin` application with initial super-admin, additional administrators, roles, permissions, audit history, global file and collection management, download history, deletion retry, cleanup monitoring and consistent clear-records actions.
+- Clear records on admin uploads, downloads, files, collections, deletion history, cleanup history, audit history and the contact inbox. Broad clears require a typed `CLEAR RECORDS` confirmation; active resources, unresolved deletion jobs and security audit entries are protected server-side.
 - Database-driven plans, entitlements, public pricing, platform settings and contact messages.
 - Server-side enforcement of expiry, download limits, passwords, file sizes, MIME types, plan limits and permissions.
 - Public site pages: `/`, `/features`, `/how-it-works`, `/pricing`, `/faq`, `/contact`, `/privacy`, `/terms` and `/drop`.
@@ -79,7 +80,7 @@ The seeded Free plan accepts up to 5 files and 50 MB per upload, 50 MB per file 
 
 ## Local setup
 
-Requirements: Node.js 20+, a PostgreSQL database and an S3-compatible bucket.
+Requirements: Node.js 22+ (Vercel currently supports Node.js 22.x, 24.x and 26.x), a PostgreSQL database and an S3-compatible bucket.
 
 ```bash
 npm install
@@ -177,11 +178,30 @@ Key capabilities:
 - Dashboard with real counts and trends from application records: total uploads, active/deleted/expired files, active collections, downloads, storage usage, upload/download trends and recent activity.
 - Global searchable, filterable, paginated file management with file details, upload-session and collection inspection, single/bulk deletion, collection deletion, share-link revocation and retry.
 - Global collection management with file listings, restrictions and expiry information.
+- Download history with search, type filters and real download events. Clearing download history never deletes files, links, upload sessions or storage objects, and does not reset download-limit counters.
+- Clear records on uploads, downloads, files, collections, deletion jobs, cleanup runs, audit history and contact messages. Each action reports cleared, skipped and protected counts; broad clears require `CLEAR RECORDS`.
 - Cleanup monitoring: expired files awaiting deletion, completed deletions, failed deletions, pending jobs, last cleanup run and errors. Authorized admins can run cleanup manually and retry failed object deletions.
 - Database-driven plan management and platform settings.
 - Administrator management, roles, permissions and audit history.
 
 Admin deletion follows this order: verify the admin session and permission, record the audit entry, mark the file for deletion, delete the storage object, finalize database state, and reconcile collection and share-link records. If storage deletion fails, the file is marked `deletion_failed`, a failed `deletion_jobs` row is retained with the object key, and the admin sees a retry action. Metadata needed for retry is never removed.
+
+### Clear records
+
+Clear records is separate from deletion. It removes only eligible historical database rows from admin listings and never deletes a storage object. Every action is authorized server-side with `records.clear` (or `audit.clear` for audit history), validated, bounded to 500 rows per batch, and recorded in the audit log.
+
+| Admin page | Clears | Protects |
+| --- | --- | --- |
+| Uploads | Expired or deleted sessions with no retained files, unresolved deletion jobs or live links. Also removes the session's completed links, management tokens, download events and completed deletion jobs. | Active uploads, retained files, live links, failed/pending/processing deletion jobs and retry metadata. |
+| Downloads | Download-event history rows. | Files, share links, upload sessions, storage objects and per-link download counters. |
+| Files | Metadata for files whose storage objects are confirmed deleted. | Active/expired files whose objects exist, files with unresolved deletion jobs and files with live links. |
+| Collections | Historical collections from expired/deleted uploads with no retained files, unresolved deletion jobs or live links. | Active uploads, retained files, live links, failed deletion jobs and the upload session itself. |
+| Cleanup — deletion jobs | Completed deletion jobs. | Pending, processing and failed jobs, including object keys and errors needed for retry. |
+| Cleanup — cleanup runs | Finished completed, partial or failed cleanup runs. | Currently running cleanup runs. |
+| Audit log | Operational audit entries older than 90 days. | Admin, audit, security and clear-records actions, plus all recent entries. |
+| Contact | Contact form messages. | Uploads, files, share links, download events and audit records. |
+
+The UI provides selected, filtered or all-eligible scopes where the page supports selection or filters. All-eligible clears, and filtered clears with no meaningful filter, require typing `CLEAR RECORDS`. A response always includes the number cleared, skipped and remaining, plus reasons for skipped records; the action never reports a partial batch as fully complete.
 
 ## Automatic cleanup
 
@@ -202,11 +222,11 @@ curl -X POST https://your-app.example.com/api/cron/cleanup \
   -H "Authorization: Bearer $CRON_SECRET"
 ```
 
-The endpoint also accepts `x-cleanup-secret: $CRON_SECRET`. `vercel.json` schedules it once daily at 03:00 UTC, which is compatible with Vercel Hobby accounts. On a Pro plan or another scheduler, run it more frequently if desired. The admin cleanup page shows the latest run and failures.
+The endpoint also accepts `x-cleanup-secret: $CRON_SECRET`. `vercel.json` schedules it once daily at 03:00 UTC, which is compatible with Vercel Hobby accounts. Vercel Hobby rejects schedules that run more than once per day with "Hobby accounts are limited to daily cron jobs"; upgrade to Pro before changing the schedule to every 5–10 minutes. The admin cleanup page shows the latest run and failures.
 
 ## Database schema
 
-`migrations/001_init.sql` creates the core schema, `migrations/002_free_plan_limits.sql` adds plan-level default/maximum expiration and allowed file types, `migrations/003_public_link_lifecycle.sql` adds the 1-hour Free options and the shared management/upload expiry boundary, and `migrations/004_remove_share_link_tombstones.sql` removes the obsolete tombstone table now that expired uploads are purged completely.
+`migrations/001_init.sql` creates the core schema, `migrations/002_free_plan_limits.sql` adds plan-level default/maximum expiration and allowed file types, `migrations/003_public_link_lifecycle.sql` adds the 1-hour Free options and the shared management/upload expiry boundary, `migrations/004_remove_share_link_tombstones.sql` removes the obsolete tombstone table now that expired uploads are purged completely, and `migrations/005_clear_records_permissions.sql` seeds the `records.clear` and `audit.clear` permissions and grants them to the appropriate roles.
 
 - `upload_sessions` — upload session, mode, plan, password hash, expiry, download limit, limits, totals, upload-secret hash, management-link expiry and timestamps.
 - `files` — file metadata, object key, MIME type, size, checksum, status, expiry and download count.
@@ -280,9 +300,9 @@ DROPBIN_TEST_BASE_URL=http://localhost:3100 npm test
 npm run build
 ```
 
-The complete suite is 53 tests: 40 service/integration tests and 13 HTTP tests. The HTTP tests require a running server and are skipped when `DROPBIN_TEST_BASE_URL` is unset.
+The complete suite is 64 tests: 50 service/integration tests and 14 HTTP tests. The HTTP tests require a running server and are skipped when `DROPBIN_TEST_BASE_URL` is unset.
 
-The suites were executed in this environment against a local PostgreSQL 17 test database and a local S3-compatible test server (moto) using a separate `dropbin-test` bucket. The final run reported 40 passing integration tests and 13 passing HTTP tests, and the production build completed successfully. The service suite covers single and multiple uploads, collections, aborted uploads, failed-completion retry, invalid/oversized files, unique and invalid tokens, canonical production URL generation, password-protected metadata hiding, password hash compatibility, file and collection verify endpoints, unlock tokens, missing-password and exhausted-link precedence, expiry before cleanup, download-limit concurrency, password-attempt rate limiting, missing collection objects, Unicode filenames, complete expired-upload purge, failed cleanup retry and metadata preservation, guest deletion, adding files while preserving links/settings and management lifetime, empty-collection recovery, expired management tokens, upload expiry invalidating management, admin login failures, administrator creation/suspension/removal, last-super-admin protection, global file/upload/collection administration, failed storage deletion and retry, cleanup, dashboard metrics, audit records and plan management. The HTTP suite covers the public pages, GitHub support links, cleanup authorization and idempotency, upload init/complete, share pages, PDF/PNG/ZIP/Unicode downloads, expired and revoked states, file and collection password locking, exhausted protected links, generic purged-link states, unlock-token downloads, management link separation, immutable settings attempts, collection add/delete, public-link revocation, admin login, sticky admin layout classes, global listing, admin deletion, logout, removal of personal profile routes and unauthenticated access.
+The suites were executed in this environment against a local PostgreSQL 17 test database and a local S3-compatible test server (moto) using a separate `dropbin-test` bucket. The final run reported 50 passing service/integration tests and 14 passing HTTP tests, and the production build completed successfully. The service suite covers single and multiple uploads, collections, aborted uploads, failed-completion retry, invalid/oversized files, unique and invalid tokens, canonical production URL generation, password-protected metadata hiding, password hash compatibility, file and collection verify endpoints, unlock tokens, missing-password and exhausted-link precedence, expiry before cleanup, download-limit concurrency, password-attempt rate limiting, missing collection objects, Unicode filenames, complete expired-upload purge, failed cleanup retry and metadata preservation, guest deletion, adding files while preserving links/settings and management lifetime, empty-collection recovery, expired management tokens, upload expiry invalidating management, admin login failures, administrator creation/suspension/removal, last-super-admin protection, global file/upload/collection administration, failed storage deletion and retry, cleanup, dashboard metrics, audit records, plan management and clear-records behavior. Clear-records coverage includes selected file metadata, protected active files and failed deletion jobs, filtered upload clears with active-upload protection, collection clears without session deletion, download-history clears without object or counter changes, completed-job and finished-run clears, old audit retention rules, 550-row bounded batches, empty datasets, dashboard totals after clearing, foreign-key integrity and concurrent clear idempotency. The HTTP suite covers the public pages, GitHub support links, cleanup authorization and idempotency, upload init/complete, share pages, PDF/PNG/ZIP/Unicode downloads, expired and revoked states, file and collection password locking, exhausted protected links, generic purged-link states, unlock-token downloads, management link separation, immutable settings attempts, collection add/delete, public-link revocation, admin login, sticky admin layout classes, global listing, admin deletion, logout, removal of personal profile routes, unauthenticated access, clear-records authorization, typed confirmation and admin clear-records pages.
 
 To run the HTTP suite locally:
 
@@ -306,13 +326,14 @@ Create the test database and bucket first, apply migrations with `DATABASE_URL=.
 ### Vercel or another Next.js host
 
 1. Create a Neon project and copy the direct and pooled connection strings into `DATABASE_URL` and `DATABASE_URL_POOLED`.
-2. Create an S3-compatible bucket and an access key limited to that bucket.
-3. Set every environment variable from the list above. Set `NEXT_PUBLIC_APP_URL` to the final public origin **before building**, because Next.js inlines `NEXT_PUBLIC_*` values into the client bundle.
-4. Run `npm run db:setup` once against the production database. It is idempotent.
-5. Run `npm run storage:setup` or configure the bucket and CORS manually.
-6. Deploy with `npm run build` and `npm run start`, or the platform's Next.js integration.
-7. Schedule `POST /api/cron/cleanup` with `Authorization: Bearer $CRON_SECRET` (or `x-cleanup-secret`). Keep the secret server-side.
-8. Verify `/api/health`, `/admin/login`, `/drop` and a complete upload/download/management cycle.
+2. In Vercel, open Project Settings → Build and Deployment → Node.js Version and select a supported LTS version (22.x, 24.x or 26.x). `package.json` declares `engines.node >=22.0.0`; Node.js 18 fails because Next.js 16 requires Node.js 20.9 or newer and the AWS SDK requires Node.js 20 or newer.
+3. Create an S3-compatible bucket and an access key limited to that bucket.
+4. Set every environment variable from the list above. Set `NEXT_PUBLIC_APP_URL` to the final public origin **before building**, because Next.js inlines `NEXT_PUBLIC_*` values into the client bundle.
+5. Run `npm run db:setup` once against the production database. It is idempotent.
+6. Run `npm run storage:setup` or configure the bucket and CORS manually.
+7. Deploy with `npm run build` and `npm run start`, or the platform's Next.js integration.
+8. Schedule `POST /api/cron/cleanup` with `Authorization: Bearer $CRON_SECRET` (or `x-cleanup-secret`). Keep the secret server-side.
+9. Verify `/api/health`, `/admin/login`, `/drop` and a complete upload/download/management cycle.
 
 `next.config.ts` uses `output: "standalone"`. If you run the output directly, start `.next/standalone/server.js` and copy `.next/static` and `public/` beside it. `next start` works in development and on platforms that handle standalone output, but prints a warning with this configuration.
 

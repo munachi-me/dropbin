@@ -1,11 +1,30 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Loader2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-export function ConfirmDialog({
-  open,
+interface ConfirmDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  title: string;
+  description?: React.ReactNode;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  onConfirm: () => void | Promise<void>;
+  pending?: boolean;
+  danger?: boolean;
+  children?: React.ReactNode;
+  confirmationPhrase?: string;
+  confirmationPlaceholder?: string;
+}
+
+export function ConfirmDialog(props: ConfirmDialogProps) {
+  if (!props.open) return null;
+  return <ConfirmDialogPanel {...props} />;
+}
+
+function ConfirmDialogPanel({
   onOpenChange,
   title,
   description,
@@ -14,21 +33,15 @@ export function ConfirmDialog({
   onConfirm,
   pending = false,
   danger = false,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  title: string;
-  description?: string;
-  confirmLabel?: string;
-  cancelLabel?: string;
-  onConfirm: () => void | Promise<void>;
-  pending?: boolean;
-  danger?: boolean;
-}) {
+  children,
+  confirmationPhrase,
+  confirmationPlaceholder,
+}: ConfirmDialogProps) {
   const panelRef = useRef<HTMLDivElement>(null);
+  const [typedConfirmation, setTypedConfirmation] = useState("");
+  const canConfirm = !confirmationPhrase || typedConfirmation === confirmationPhrase;
 
   useEffect(() => {
-    if (!open) return;
     const previous = document.activeElement as HTMLElement | null;
     panelRef.current?.focus();
     const onKey = (event: KeyboardEvent) => {
@@ -41,9 +54,7 @@ export function ConfirmDialog({
       document.body.style.overflow = "";
       previous?.focus();
     };
-  }, [open, onOpenChange, pending]);
-
-  if (!open) return null;
+  }, [onOpenChange, pending]);
 
   return (
     <div className="fixed inset-0 z-[90] grid place-items-center p-4">
@@ -75,7 +86,24 @@ export function ConfirmDialog({
         <h2 id="confirm-title" className="text-lg font-semibold">
           {title}
         </h2>
-        {description ? <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{description}</p> : null}
+        {description ? <div className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{description}</div> : null}
+        {children ? <div className="mt-4">{children}</div> : null}
+        {confirmationPhrase ? (
+          <label className="mt-4 block space-y-1.5">
+            <span className="text-xs text-muted-foreground">
+              Type <span className="mono font-medium text-foreground">{confirmationPhrase}</span> to confirm.
+            </span>
+            <input
+              type="text"
+              value={typedConfirmation}
+              onChange={(event) => setTypedConfirmation(event.target.value)}
+              placeholder={confirmationPlaceholder ?? confirmationPhrase}
+              autoComplete="off"
+              className="input"
+              disabled={pending}
+            />
+          </label>
+        ) : null}
         <div className="mt-6 flex justify-end gap-2">
           <button type="button" className="btn btn-secondary" onClick={() => onOpenChange(false)} disabled={pending}>
             {cancelLabel}
@@ -83,8 +111,8 @@ export function ConfirmDialog({
           <button
             type="button"
             className={cn("btn", danger ? "btn-danger" : "btn-primary")}
-            onClick={() => void onConfirm()}
-            disabled={pending}
+            onClick={() => canConfirm && void onConfirm()}
+            disabled={pending || !canConfirm}
           >
             {pending ? <Loader2 className="size-4 animate-spin" /> : null}
             {pending ? "Working…" : confirmLabel}

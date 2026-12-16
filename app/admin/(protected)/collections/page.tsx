@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { FolderOpen, Search } from "lucide-react";
+import { ClearRecordsButton } from "@/components/admin/clear-records-button";
 import { AdminPageHeader, EmptyState, Pagination, StatusBadge } from "@/components/admin/ui";
 import { requirePageAdmin } from "@/lib/auth/admin";
 import { listCollections } from "@/lib/services/admin-files";
+import { getClearCounts } from "@/lib/services/records";
 import { formatBytes, formatDate } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -13,22 +15,37 @@ export default async function AdminCollectionsPage({
 }: {
   searchParams: Promise<{ q?: string; includeDeleted?: string; page?: string }>;
 }) {
-  await requirePageAdmin("collections.view");
+  const admin = await requirePageAdmin("collections.view");
   const params = await searchParams;
   const page = Math.max(1, Number(params.page ?? 1) || 1);
   const includeDeleted = params.includeDeleted === "1";
-  const result = await listCollections({
-    search: params.q?.trim() || undefined,
-    includeDeleted,
-    page,
-    pageSize: 25,
-  });
+  const filters = { q: params.q?.trim() || undefined, includeDeleted };
+  const [result, filteredCounts, allCounts] = await Promise.all([
+    listCollections({
+      search: filters.q,
+      includeDeleted,
+      page,
+      pageSize: 25,
+    }),
+    getClearCounts("collections", filters),
+    getClearCounts("collections"),
+  ]);
 
   return (
     <div className="space-y-5">
       <AdminPageHeader
         title="Collections"
         description="Every collection on the platform. Admin actions work independently of guest management-link expiry."
+        actions={
+          <ClearRecordsButton
+            endpoint="/api/admin/collections/clear"
+            recordLabel="collection records"
+            description="Only collections from expired or deleted uploads with no retained files, no unresolved deletion jobs, and no live links can be cleared. Active uploads, retained files, live links, and failed deletion jobs remain. The upload session and its files are not deleted by clearing a collection record."
+            filters={filters}
+            counts={{ filtered: filteredCounts.eligible, all: allCounts.eligible }}
+            canClear={admin.permissions.includes("records.clear")}
+          />
+        }
       />
 
       <form method="get" action="/admin/collections" className="border flex flex-col gap-3 p-4 sm:flex-row sm:items-end">

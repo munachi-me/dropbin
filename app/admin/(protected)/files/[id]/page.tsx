@@ -2,10 +2,12 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, Download, ExternalLink, FileText, Link2 } from "lucide-react";
 import { AdminFileActions } from "@/components/admin/admin-file-actions";
+import { ClearRecordsButton } from "@/components/admin/clear-records-button";
 import { AdminPageHeader, StatusBadge } from "@/components/admin/ui";
 import { AdminRevokeButton } from "@/components/admin/admin-revoke-button";
 import { requirePageAdmin } from "@/lib/auth/admin";
 import { getFileDetail } from "@/lib/services/admin-files";
+import { getClearCounts } from "@/lib/services/records";
 import { ApiError } from "@/lib/errors";
 import { formatBytes, formatDate } from "@/lib/utils";
 
@@ -26,6 +28,8 @@ export default async function AdminFileDetailPage({ params }: { params: Promise<
   const canDelete = admin.permissions.includes("files.delete");
   const canRevoke = admin.permissions.includes("links.revoke");
   const canRetry = admin.permissions.includes("cleanup.run");
+  const clearCounts = await getClearCounts("files", { q: file.id });
+  const selectedForClear = file.displayStatus === "deleted" ? [file.id] : [];
 
   return (
     <div className="space-y-5">
@@ -37,13 +41,24 @@ export default async function AdminFileDetailPage({ params }: { params: Promise<
         title={file.name}
         description={`${file.mimeType} · ${formatBytes(file.sizeBytes)} · uploaded ${formatDate(file.createdAt)}`}
         actions={
-          <AdminFileActions
-            fileId={file.id}
-            fileName={file.name}
-            deletionFailed={file.displayStatus === "deletion_failed" || file.deletionJobStatus === "failed"}
-            canDelete={canDelete}
-            canRetry={canRetry}
-          />
+          <div className="flex flex-wrap gap-2">
+            <AdminFileActions
+              fileId={file.id}
+              fileName={file.name}
+              deletionFailed={file.displayStatus === "deletion_failed" || file.deletionJobStatus === "failed"}
+              canDelete={canDelete}
+              canRetry={canRetry}
+            />
+            <ClearRecordsButton
+              endpoint="/api/admin/files/clear"
+              recordLabel="file record"
+              description="Only a file whose storage object is confirmed deleted, with no unresolved deletion job and no live share link, can be cleared. This removes metadata only; it never deletes a storage object."
+              selectedIds={selectedForClear}
+              counts={{ selected: selectedForClear.length, filtered: clearCounts.eligible, all: clearCounts.eligible }}
+              canClear={admin.permissions.includes("records.clear")}
+              redirectTo="/admin/files"
+            />
+          </div>
         }
       />
 
@@ -122,7 +137,7 @@ export default async function AdminFileDetailPage({ params }: { params: Promise<
                         <span className="badge badge-muted">{link.kind}</span>
                         <StatusBadge status={link.status} />
                       </div>
-                      <input readOnly value={link.url} className="input mono mt-2 text-[11px]" onFocus={(event) => event.currentTarget.select()} />
+                      <input readOnly value={link.url} className="input mono mt-2 text-[11px]" />
                       <p className="mt-1 text-[11px] text-muted-foreground">
                         Expires {formatDate(link.expiresAt)} ·{" "}
                         {link.downloadLimit === null ? `${link.downloadCount} downloads` : `${link.downloadCount} of ${link.downloadLimit} used`}

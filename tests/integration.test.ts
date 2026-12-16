@@ -15,6 +15,7 @@ import { deleteFilesByIds, retryDeletionJob, markSessionDeleted } from "@/lib/se
 import { runCleanup, getCleanupOverview } from "@/lib/services/cleanup";
 import { getDashboardData } from "@/lib/services/dashboard";
 import { getFileDetail, listFiles, listCollections } from "@/lib/services/admin-files";
+import { clearRecords, getClearCounts } from "@/lib/services/records";
 import { loginAdmin, createAdmin, updateAdmin, deleteAdmin, listAdmins } from "@/lib/auth/admin";
 import { createPlan, updatePlan, deletePlan } from "@/lib/services/plans-admin";
 import { listPublicPlans, getGuestPlan, getGuestPlanStatus } from "@/lib/services/plans";
@@ -1072,5 +1073,329 @@ describe("admin platform", () => {
     const publicPlans = await listPublicPlans();
     expect(publicPlans.some((item) => item.id === plan.id)).toBe(true);
     await deletePlan(plan.id, superAdmin.id, null);
+  });
+});
+
+describe("clear records", () => {
+  it("clears selected confirmed-deleted file metadata and preserves foreign keys", async () => {
+    const marker = `clear-file-${Date.now()}`;
+    const { init } = await makeUpload([{ name: `${marker}.txt`, body: Buffer.from("clear file") }]);
+    const fileId = init.files[0].id;
+    const objectKey = buildObjectKey(init.uploadId, fileId, `${marker}.txt`);
+    const deleted = await deleteFilesByIds({
+      fileIds: [fileId],
+      reason: "admin_delete",
+      adminId: superAdmin.id,
+    });
+    expect(deleted[0].status).toBe("deleted");
+    expect(await getStorage().headObject(objectKey)).toBeNull();
+
+    const counts = await getClearCounts("files", { q: marker });
+    expect(counts).toMatchObject({ eligible: 1, protected: 0 });
+    const summary = await clearRecords(
+      "files",
+      { scope: "selected", ids: [fileId] },
+      superAdmin.id,
+      null,
+    );
+    expect(summary).toMatchObject({ cleared: 1, skipped: 0 });
+
+    expect((await query("SELECT id FROM files WHERE id = $1", [fileId])).rows).toHaveLength(0);
+    expect((await query("SELECT id FROM upload_sessions WHERE id = $1", [init.uploadId])).rows).toHaveLength(1);
+    expect((await query("SELECT id FROM share_links WHERE file_id = $1", [fileId])).rows).toHaveLength(0);
+    const job = await query<{ file_id: string | null; status: string }>(
+      "SELECT file_id, status FROM deletion_jobs WHERE object_key = $1",
+      [objectKey],
+    );
+    expect(job.rows[0]).toMatchObject({ file_id: null, status: "completed" });
+  });
+
+  it("protects active files and files with unresolved deletion jobs", async () => {
+    const marker = `clear-protected-${Date.now()}`;
+    const { init } = await makeUpload([{ name: `${marker}.txt`, body: Buffer.from("protected") }]);
+    const fileId = init.files[0].id;
+    const objectKey = buildObjectKey(init.uploadId, fileId, `${marker}.txt`);
+
+    const active = await clearRecords("files", { scope: "selected", ids: [fileId] }, superAdmin.id, null);
+    expect(active.cleared).toBe(0);
+    expect(active.reasons.not_deleted).toBe(1);
+
+    await query(
+      "UPDATE files SET status = 'deletion_failed', deletion_error = 'simulated storage outage' WHERE id = $1",
+      [fileId],
+    );
+    await query(
+      `INSERT INTO deletion_jobs (file_id, upload_session_id, object_key, reason, status, attempts, last_error)
+       VALUES ($1, $2, $3, 'admin_delete', 'failed', 2, 'simulated storage outage')`,
+      [fileId, init.uploadId, objectKey],
+    );
+    const counts = await getClearCounts("files", { q: marker });
+    expect(counts).toMatchObject({ eligible: 0, protected: 1 });
+    const failed = await clearRecords("files", { scope: "selected", ids: [fileId] }, superAdmin.id, null);
+    expect(failed.cleared).toBe(0);
+    expect(failed.reasons.unresolved_deletion_jobs).toBe(1);
+    expect((await query("SELECT id FROM files WHERE id = $1", [fileId])).rows).toHaveLength(1);
+    expect(
+      (await query("SELECT id FROM deletion_jobs WHERE file_id = $1 AND status = 'failed'", [fileId])).rows,
+    ).toHaveLength(1);
+
+    await getStorage().deleteObject(objectKey);
+    await query("DELETE FROM download_events WHERE upload_session_id = $1", [init.uploadId]);
+    await query("DELETE FROM deletion_jobs WHERE upload_session_id = $1", [init.uploadId]);
+    await query("DELETE FROM management_tokens WHERE upload_session_id = $1", [init.uploadId]);
+    await query("DELETE FROM share_links WHERE upload_session_id = $1", [init.uploadId]);
+    await query("DELETE FROM files WHERE upload_session_id = $1", [init.uploadId]);
+    await query("DELETE FROM collections WHERE upload_session_id = $1", [init.uploadId]);
+    await query("DELETE FROM upload_sessions WHERE id = $1", [init.uploadId]);
+  });
+
+  it("clears filtered historical uploads while protecting active uploads", async () => {
+    const marker = `clear-upload-${Date.now()}`;
+    const historical = await makeUpload(
+      [
+        { name: `${marker}-a.txt`, body: Buffer.from("historical a") },
+        { name: `${marker}-b.txt`, body: Buffer.from("historical b") },
+      ],
+      { collectionName: marker },
+    );
+    const active = await makeUpload(
+      [
+        { name: `${marker}-active-a.txt`, body: Buffer.from("active a") },
+        { name: `${marker}-active-b.txt`, body: Buffer.from("active b") },
+      ],
+      { mode: "collection", collectionName: `${marker}-active` },
+    );
+    await consumeDownload({
+      token: tokenFor(historical.complete.shareLinks, "collection"),
+      ipHash: "clear-upload",
+      userAgent: "vitest",
+    });
+    await markSessionDeleted(historical.init.uploadId, superAdmin.id, "admin_delete", null);
+
+    const counts = await getClearCounts("uploads", { q: marker });
+    expect(counts).toMatchObject({ eligible: 1, protected: 1 });
+    const summary = await clearRecords(
+      "uploads",
+      { scope: "filtered", filters: { q: marker } },
+      superAdmin.id,
+      null,
+    );
+    expect(summary).toMatchObject({ cleared: 1, skipped: 1, hasMore: false });
+    expect(summary.reasons.protected_records).toBe(1);
+    expect(
+      (await query("SELECT id FROM upload_sessions WHERE id = $1", [historical.init.uploadId])).rows,
+    ).toHaveLength(0);
+    expect(
+      (await query("SELECT id FROM upload_sessions WHERE id = $1", [active.init.uploadId])).rows,
+    ).toHaveLength(1);
+    expect(await getStorage().headObject(
+      buildObjectKey(active.init.uploadId, active.init.files[0].id, active.init.files[0].name),
+    )).not.toBeNull();
+
+    await markSessionDeleted(active.init.uploadId, superAdmin.id, "admin_delete", null);
+  });
+
+  it("clears historical collection records without deleting the upload session", async () => {
+    const marker = `clear-collection-${Date.now()}`;
+    const upload = await makeUpload(
+      [
+        { name: `${marker}-a.txt`, body: Buffer.from("collection a") },
+        { name: `${marker}-b.txt`, body: Buffer.from("collection b") },
+      ],
+      { collectionName: marker },
+    );
+    const collection = await query<{ id: string }>(
+      "SELECT id FROM collections WHERE upload_session_id = $1",
+      [upload.init.uploadId],
+    );
+    await markSessionDeleted(upload.init.uploadId, superAdmin.id, "admin_delete", null);
+
+    const counts = await getClearCounts("collections", { q: marker, includeDeleted: true });
+    expect(counts.eligible).toBe(1);
+    const summary = await clearRecords(
+      "collections",
+      { scope: "selected", ids: [collection.rows[0].id] },
+      superAdmin.id,
+      null,
+    );
+    expect(summary.cleared).toBe(1);
+    expect((await query("SELECT id FROM collections WHERE id = $1", [collection.rows[0].id])).rows).toHaveLength(0);
+    expect(
+      (await query("SELECT id FROM upload_sessions WHERE id = $1", [upload.init.uploadId])).rows,
+    ).toHaveLength(1);
+  });
+
+  it("clears download history without deleting files, links or counters", async () => {
+    const marker = `clear-download-${Date.now()}`;
+    const upload = await makeUpload([{ name: `${marker}.txt`, body: Buffer.from("download history") }]);
+    const token = tokenFor(upload.complete.shareLinks, "file");
+    await consumeDownload({ token, ipHash: "clear-download", userAgent: "vitest" });
+    const before = await getDashboardData();
+    const linkBefore = await query<{ download_count: number }>(
+      "SELECT download_count FROM share_links WHERE token = $1",
+      [token],
+    );
+    expect(linkBefore.rows[0].download_count).toBe(1);
+    const counts = await getClearCounts("downloads", { q: marker });
+    expect(counts.eligible).toBe(1);
+
+    const summary = await clearRecords(
+      "downloads",
+      { scope: "filtered", filters: { q: marker } },
+      superAdmin.id,
+      null,
+    );
+    expect(summary.cleared).toBe(1);
+    expect((await getClearCounts("downloads", { q: marker })).eligible).toBe(0);
+    const after = await getDashboardData();
+    expect(after.stats.totalDownloads).toBe(before.stats.totalDownloads - 1);
+    expect(
+      (await query("SELECT id FROM files WHERE upload_session_id = $1", [upload.init.uploadId])).rows,
+    ).toHaveLength(1);
+    expect((await query("SELECT id FROM share_links WHERE token = $1", [token])).rows).toHaveLength(1);
+    const linkAfter = await query<{ download_count: number }>(
+      "SELECT download_count FROM share_links WHERE token = $1",
+      [token],
+    );
+    expect(linkAfter.rows[0].download_count).toBe(1);
+    expect(
+      await getStorage().headObject(buildObjectKey(upload.init.uploadId, upload.init.files[0].id, upload.init.files[0].name)),
+    ).not.toBeNull();
+
+    await markSessionDeleted(upload.init.uploadId, superAdmin.id, "admin_delete", null);
+  });
+
+  it("clears completed deletion jobs and finished cleanup runs only", async () => {
+    const marker = `clear-jobs-${Date.now()}`;
+    await query(
+      `INSERT INTO deletion_jobs (object_key, reason, status, completed_at)
+       VALUES ($1, 'expired', 'completed', now()), ($2, 'expired', 'failed', NULL)`,
+      [`${marker}-completed`, `${marker}-failed`],
+    );
+    await query(
+      `INSERT INTO cleanup_runs (status, triggered_by, started_at, finished_at)
+       VALUES ('completed', 'script', now(), now()), ('running', 'script', now(), NULL)`,
+    );
+
+    const jobCounts = await getClearCounts("deletion_jobs");
+    expect(jobCounts.eligible).toBeGreaterThanOrEqual(1);
+    expect(jobCounts.protected).toBeGreaterThanOrEqual(1);
+    const jobs = await clearRecords(
+      "deletion_jobs",
+      { scope: "all", confirmation: "CLEAR RECORDS" },
+      superAdmin.id,
+      null,
+    );
+    expect(jobs.cleared).toBeGreaterThanOrEqual(1);
+    expect(jobs.skipped).toBeGreaterThanOrEqual(1);
+    expect(
+      (await query("SELECT id FROM deletion_jobs WHERE object_key = $1", [`${marker}-completed`])).rows,
+    ).toHaveLength(0);
+    expect(
+      (await query("SELECT id FROM deletion_jobs WHERE object_key = $1", [`${marker}-failed`])).rows,
+    ).toHaveLength(1);
+
+    const runCounts = await getClearCounts("cleanup_runs");
+    expect(runCounts.eligible).toBeGreaterThanOrEqual(1);
+    expect(runCounts.protected).toBeGreaterThanOrEqual(1);
+    const runs = await clearRecords(
+      "cleanup_runs",
+      { scope: "all", confirmation: "CLEAR RECORDS" },
+      superAdmin.id,
+      null,
+    );
+    expect(runs.cleared).toBeGreaterThanOrEqual(1);
+    expect(runs.skipped).toBeGreaterThanOrEqual(1);
+    expect(
+      (await query("SELECT id FROM cleanup_runs WHERE status = 'running'")).rows.length,
+    ).toBeGreaterThanOrEqual(1);
+
+    await query("DELETE FROM deletion_jobs WHERE object_key = ANY($1::text[])", [
+      [`${marker}-completed`, `${marker}-failed`],
+    ]);
+    await query("DELETE FROM cleanup_runs WHERE status = 'running' AND triggered_by = 'script' AND finished_at IS NULL");
+  });
+
+  it("clears only old operational audit entries and retains security accountability", async () => {
+    const marker = `clear-audit-${Date.now()}`;
+    await query(
+      `INSERT INTO audit_logs (actor, action, target_id, created_at) VALUES
+       ('system', 'file.deleted', $1, now() - interval '100 days'),
+       ('system', 'admin.login', $2, now() - interval '100 days'),
+       ('system', 'file.deleted', $3, now()),
+       ('system', 'records.cleared', $4, now() - interval '100 days')`,
+      [`${marker}-old-file`, `${marker}-old-admin`, `${marker}-recent-file`, `${marker}-old-clear`],
+    );
+    const counts = await getClearCounts("audit");
+    expect(counts.eligible).toBeGreaterThanOrEqual(1);
+    const summary = await clearRecords(
+      "audit",
+      { scope: "all", confirmation: "CLEAR RECORDS" },
+      superAdmin.id,
+      null,
+    );
+    expect(summary.cleared).toBeGreaterThanOrEqual(1);
+    expect(summary.skipped).toBeGreaterThanOrEqual(1);
+    expect((await query("SELECT id FROM audit_logs WHERE target_id = $1", [`${marker}-old-file`])).rows).toHaveLength(0);
+    expect((await query("SELECT id FROM audit_logs WHERE target_id = $1", [`${marker}-old-admin`])).rows).toHaveLength(1);
+    expect((await query("SELECT id FROM audit_logs WHERE target_id = $1", [`${marker}-recent-file`])).rows).toHaveLength(1);
+    expect((await query("SELECT id FROM audit_logs WHERE target_id = $1", [`${marker}-old-clear`])).rows).toHaveLength(1);
+    expect((await query("SELECT id FROM audit_logs WHERE action = 'records.cleared' AND created_at > now() - interval '1 minute'")).rows.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("requires typed confirmation when a filtered clear has no meaningful filters", async () => {
+    await expect(
+      clearRecords("downloads", { scope: "filtered" }, superAdmin.id, null),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      clearRecords("downloads", { scope: "filtered", filters: { kind: "all" } }, superAdmin.id, null),
+    ).rejects.toMatchObject({ status: 400 });
+  });
+
+  it("clears contact messages in bounded batches and handles an empty dataset", async () => {
+    await query(
+      `INSERT INTO contact_messages (name, email, subject, message)
+       SELECT 'Clear Test', 'clear@example.com', 'Batch message', 'A message for batch clearing'
+       FROM generate_series(1, 550)`,
+    );
+    const before = await getClearCounts("contact");
+    expect(before.eligible).toBeGreaterThanOrEqual(550);
+    const summary = await clearRecords(
+      "contact",
+      { scope: "all", confirmation: "CLEAR RECORDS" },
+      superAdmin.id,
+      null,
+    );
+    expect(summary.cleared).toBeGreaterThanOrEqual(550);
+    expect(summary.hasMore).toBe(false);
+    const after = await getClearCounts("contact");
+    expect(after.eligible).toBe(0);
+    const empty = await clearRecords(
+      "contact",
+      { scope: "all", confirmation: "CLEAR RECORDS" },
+      superAdmin.id,
+      null,
+    );
+    expect(empty.cleared).toBe(0);
+    expect(empty.hasMore).toBe(false);
+  });
+
+  it("is idempotent under concurrent download clear requests", async () => {
+    const marker = `clear-concurrent-${Date.now()}`;
+    const upload = await makeUpload([{ name: `${marker}.txt`, body: Buffer.from("concurrent") }]);
+    const token = tokenFor(upload.complete.shareLinks, "file");
+    for (let index = 0; index < 5; index += 1) {
+      await consumeDownload({ token, ipHash: `concurrent-${index}`, userAgent: "vitest" });
+    }
+    const before = await getClearCounts("downloads", { q: marker });
+    expect(before.eligible).toBe(5);
+    const results = await Promise.all([
+      clearRecords("downloads", { scope: "filtered", filters: { q: marker } }, superAdmin.id, null),
+      clearRecords("downloads", { scope: "filtered", filters: { q: marker } }, superAdmin.id, null),
+    ]);
+    expect(results.every((result) => result.cleared >= 0)).toBe(true);
+    expect(results.reduce((total, result) => total + result.cleared, 0)).toBe(5);
+    expect((await getClearCounts("downloads", { q: marker })).eligible).toBe(0);
+    await markSessionDeleted(upload.init.uploadId, superAdmin.id, "admin_delete", null);
   });
 });
