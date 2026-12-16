@@ -101,10 +101,10 @@ export function AdminFilesTable({
       ) : null}
 
       <div className="hidden overflow-x-auto md:block">
-        <table className="w-full text-left text-sm">
+        <table className="w-full min-w-[1200px] table-fixed text-left text-sm">
           <thead className="border-b bg-muted/30 text-xs text-muted-foreground">
             <tr>
-              <th className="w-10 px-3 py-2">
+              <th className="w-[4%] px-3 py-2">
                 <input
                   type="checkbox"
                   checked={allSelected}
@@ -113,14 +113,14 @@ export function AdminFilesTable({
                   aria-label="Select all files"
                 />
               </th>
-              <th className="px-3 py-2 font-medium">File</th>
-              <th className="px-3 py-2 font-medium">Size</th>
-              <th className="px-3 py-2 font-medium">Uploaded</th>
-              <th className="px-3 py-2 font-medium">Expires</th>
-              <th className="px-3 py-2 font-medium">Downloads</th>
-              <th className="px-3 py-2 font-medium">Status</th>
-              <th className="px-3 py-2 font-medium">Collection</th>
-              <th className="px-3 py-2 text-right font-medium">Actions</th>
+              <th className="w-[24%] px-3 py-2 font-medium">File</th>
+              <th className="w-[7%] px-3 py-2 font-medium">Size</th>
+              <th className="w-[12%] px-3 py-2 font-medium">Uploaded</th>
+              <th className="w-[12%] px-3 py-2 font-medium">Expires</th>
+              <th className="w-[8%] px-3 py-2 font-medium">Downloads</th>
+              <th className="w-[11%] px-3 py-2 font-medium">Status</th>
+              <th className="w-[12%] px-3 py-2 font-medium">Collection</th>
+              <th className="w-[10%] px-3 py-2 text-right font-medium">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y">
@@ -137,22 +137,24 @@ export function AdminFilesTable({
                     aria-label={`Select ${file.name}`}
                   />
                 </td>
-                <td className="max-w-[240px] px-3 py-2">
-                  <Link href={`/admin/files/${file.id}`} className="truncate font-medium hover:text-primary">
-                    {file.name}
-                  </Link>
-                  <p className="truncate text-[11px] text-muted-foreground">{file.mimeType}</p>
-                </td>
-                <td className="whitespace-nowrap px-3 py-2 text-xs">{formatBytes(file.sizeBytes)}</td>
-                <td className="whitespace-nowrap px-3 py-2 text-xs">{formatDate(file.createdAt)}</td>
-                <td className="whitespace-nowrap px-3 py-2 text-xs">{formatDate(file.expiresAt)}</td>
-                <td className="px-3 py-2 text-xs">{file.downloadCount}</td>
                 <td className="px-3 py-2">
-                  <StatusBadge status={file.displayStatus} />
+                  <div className="min-w-0">
+                    <Link href={`/admin/files/${file.id}`} title={file.name} className="block truncate font-medium hover:text-primary">
+                      {file.name}
+                    </Link>
+                    <p className="truncate text-[11px] text-muted-foreground">{file.mimeType}</p>
+                  </div>
                 </td>
-                <td className="max-w-[160px] px-3 py-2">
+                <td className="px-3 py-2 text-xs"><div className="truncate whitespace-nowrap">{formatBytes(file.sizeBytes)}</div></td>
+                <td className="px-3 py-2 text-xs"><div className="truncate whitespace-nowrap">{formatDate(file.createdAt)}</div></td>
+                <td className="px-3 py-2 text-xs"><div className="truncate whitespace-nowrap">{formatDate(file.expiresAt)}</div></td>
+                <td className="px-3 py-2 text-xs"><div className="truncate whitespace-nowrap">{file.downloadCount}</div></td>
+                <td className="px-3 py-2">
+                  <div className="truncate"><StatusBadge status={file.displayStatus} /></div>
+                </td>
+                <td className="px-3 py-2">
                   {file.collectionId ? (
-                    <Link href={`/admin/collections/${file.collectionId}`} className="truncate text-xs hover:text-primary">
+                    <Link href={`/admin/collections/${file.collectionId}`} title={file.collectionName ?? "Collection"} className="block truncate text-xs hover:text-primary">
                       {file.collectionName ?? "Collection"}
                     </Link>
                   ) : (
