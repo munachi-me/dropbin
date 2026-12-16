@@ -52,7 +52,7 @@ export interface PublicShareFile {
   createdAt: string;
 }
 
-export type PublicShareReason = "expired" | "revoked" | "limit_reached" | "empty" | "deleted";
+export type PublicShareReason = "expired" | "revoked" | "limit_reached" | "empty" | "deleted" | "missing";
 
 export interface PublicShareInfo {
   available: boolean;

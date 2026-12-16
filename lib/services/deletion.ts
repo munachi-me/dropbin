@@ -2,7 +2,6 @@ import type { PoolClient } from "pg";
 import { query, withTransaction } from "@/lib/db";
 import { getStorage } from "@/lib/storage";
 import { recordAudit } from "@/lib/services/audit";
-import { ensureTombstoneTable, recordShareTombstone } from "@/lib/services/tombstones";
 
 export type DeletionReason = "expired" | "guest_delete" | "admin_delete" | "collection_delete" | "aborted";
 
@@ -67,24 +66,11 @@ async function finalizeDeletedFile(
      WHERE id = $1`,
     [jobId],
   );
-  const links = await client.query<{ token: string; kind: "file" | "collection"; expires_at: Date }>(
+  await client.query(
     `UPDATE share_links SET status = 'revoked', revoked_at = COALESCE(revoked_at, now())
-     WHERE file_id = $1 AND status IN ('active', 'pending')
-     RETURNING token, kind, expires_at`,
+     WHERE file_id = $1 AND status IN ('active', 'pending')`,
     [file.id],
   );
-  for (const link of links.rows) {
-    await recordShareTombstone(
-      {
-        token: link.token,
-        kind: link.kind,
-        state: "revoked",
-        revokedAt: new Date(),
-        expiredAt: link.expires_at,
-      },
-      client,
-    );
-  }
   await updateCollectionCounts(client, file.collection_id);
   await updateSessionCounts(client, file.upload_session_id);
 }
@@ -143,7 +129,6 @@ export async function attemptDeletionJob(jobId: string): Promise<{ ok: boolean; 
     return { ok: true };
   }
 
-  await ensureTombstoneTable();
   await query("UPDATE deletion_jobs SET status = 'processing' WHERE id = $1", [jobId]);
   try {
     await getStorage().deleteObject(job.object_key);
@@ -166,7 +151,6 @@ export async function deleteFilesByIds(input: {
   adminId?: string | null;
   ipHash?: string | null;
 }): Promise<FileDeletionResult[]> {
-  await ensureTombstoneTable();
   const jobs = await withTransaction(async (client) => {
     const filesResult = await client.query<FileForDeletion>(
       `SELECT id, original_name AS name, object_key, status, upload_session_id, collection_id
@@ -262,24 +246,11 @@ export async function markSessionDeleted(
     ipHash,
   });
   await withTransaction(async (client) => {
-    const links = await client.query<{ token: string; kind: "file" | "collection"; expires_at: Date }>(
+    await client.query(
       `UPDATE share_links SET status = 'revoked', revoked_at = COALESCE(revoked_at, now())
-       WHERE upload_session_id = $1 AND status IN ('active', 'pending')
-       RETURNING token, kind, expires_at`,
+       WHERE upload_session_id = $1 AND status IN ('active', 'pending')`,
       [sessionId],
     );
-    for (const link of links.rows) {
-      await recordShareTombstone(
-        {
-          token: link.token,
-          kind: link.kind,
-          state: "revoked",
-          revokedAt: new Date(),
-          expiredAt: link.expires_at,
-        },
-        client,
-      );
-    }
     await client.query(
       "UPDATE management_tokens SET revoked_at = COALESCE(revoked_at, now()) WHERE upload_session_id = $1",
       [sessionId],

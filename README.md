@@ -160,7 +160,7 @@ The management link lifetime is controlled by the `management_link_ttl_hours` pl
 
 ## Downloads and expiry
 
-Public download endpoints re-check expiry, link status, file/collection status, passwords and download limits on every request. Expired files become unavailable immediately when the timestamp passes; cleanup is not required for enforcement. Expired and revoked tokens leave a hash-only tombstone so the page can show a distinct state after the original share row is removed, without exposing file metadata.
+Public download endpoints re-check expiry, link status, file/collection status, passwords and download limits on every request. Expired files become unavailable immediately when the timestamp passes; cleanup is not required for enforcement. Once an expired upload has been fully purged, its public URL renders the generic "This link has expired or doesn't exist." state and the API returns `LINK_NOT_FOUND`. No token hashes are retained after cleanup.
 
 Password-protected pages hide filenames, sizes, collection names and file lists until the password is verified. A successful verification returns a short-lived, HMAC-signed unlock token for the current page instance. The token is not stored in a cookie, localStorage or sessionStorage, so reloading the page requires the password again. Direct download requests without a valid unlock token are rejected with `PASSWORD_REQUIRED`.
 
@@ -187,13 +187,13 @@ Admin deletion follows this order: verify the admin session and permission, reco
 
 Cleanup is implemented in `lib/services/cleanup.ts` and is idempotent. It:
 
-1. Finds expired files and files in `deletion_failed`.
-2. Creates or reuses deletion jobs.
-3. Deletes the object from storage.
+1. Marks expired links and upload sessions expired.
+2. Finds every file belonging to an expired upload, individually expired files, failed deletions and abandoned uploads in bounded batches.
+3. Creates or reuses deletion jobs and deletes each object from storage.
 4. Updates file, collection, upload-session and share-link records.
-5. Expires links and sessions.
-6. Records the cleanup run and audit entry.
-7. Leaves failed jobs available for retry.
+5. Purges an expired upload only after every file object is confirmed deleted and no pending, processing or failed deletion job remains. This removes its files, share links, management tokens, collection, download events and completed deletion jobs.
+6. Keeps failed deletion jobs and their object keys so an administrator can retry.
+7. Records the cleanup run and audit entry. Completed runs, completed deletion jobs and old download events are pruned under retention policies; audit logs are preserved.
 
 Run it from the admin cleanup page, with `npm run cleanup`, or through the authenticated endpoint:
 
@@ -206,13 +206,12 @@ The endpoint also accepts `x-cleanup-secret: $CRON_SECRET`. `vercel.json` schedu
 
 ## Database schema
 
-`migrations/001_init.sql` creates the core schema, `migrations/002_free_plan_limits.sql` adds plan-level default/maximum expiration and allowed file types, and `migrations/003_public_link_lifecycle.sql` adds hash-only share tombstones, the 1-hour Free options and the shared management/upload expiry boundary.
+`migrations/001_init.sql` creates the core schema, `migrations/002_free_plan_limits.sql` adds plan-level default/maximum expiration and allowed file types, `migrations/003_public_link_lifecycle.sql` adds the 1-hour Free options and the shared management/upload expiry boundary, and `migrations/004_remove_share_link_tombstones.sql` removes the obsolete tombstone table now that expired uploads are purged completely.
 
 - `upload_sessions` — upload session, mode, plan, password hash, expiry, download limit, limits, totals, upload-secret hash, management-link expiry and timestamps.
 - `files` — file metadata, object key, MIME type, size, checksum, status, expiry and download count.
 - `collections` — collection metadata and aggregate counts.
 - `share_links` — public file/collection tokens, status, expiry and download counters.
-- `share_link_tombstones` — hash-only expired/revoked/deleted token states used to keep public states distinct after share-row cleanup.
 - `management_tokens` — hashed private management tokens with expiry and revocation.
 - `plans` and `entitlements` — plan definitions, feature flags and limits.
 - `admins`, `admin_sessions`, `roles`, `permissions` and `admin_role_permissions` — administrator authentication and RBAC.
@@ -269,8 +268,8 @@ If you change `NEXT_PUBLIC_APP_URL`, no database rewrite is required. Existing t
 
 The repository includes:
 
-- `tests/integration.test.ts` — 35 service-level integration tests against an isolated test PostgreSQL database and test S3 bucket.
-- `tests/http.test.ts` — 10 HTTP end-to-end tests. They are skipped unless `DROPBIN_TEST_BASE_URL` points at a running server.
+- `tests/integration.test.ts` — 40 service-level integration tests against an isolated test PostgreSQL database and test S3 bucket.
+- `tests/http.test.ts` — 13 HTTP end-to-end tests. They are skipped unless `DROPBIN_TEST_BASE_URL` points at a running server.
 
 Verified commands:
 
@@ -281,9 +280,9 @@ DROPBIN_TEST_BASE_URL=http://localhost:3100 npm test
 npm run build
 ```
 
-The complete suite is 45 tests: 35 service/integration tests and 10 HTTP tests. The HTTP tests require a running server and are skipped when `DROPBIN_TEST_BASE_URL` is unset.
+The complete suite is 53 tests: 40 service/integration tests and 13 HTTP tests. The HTTP tests require a running server and are skipped when `DROPBIN_TEST_BASE_URL` is unset.
 
-The suites were executed in this environment against a local PostgreSQL 17 test database and a local S3-compatible test server (moto) using a separate `dropbin-test` bucket. The final run reported 45 passing tests, and the production build completed successfully. The service suite covers single and multiple uploads, collections, aborted uploads, failed-completion retry, invalid/oversized files, unique and invalid tokens, canonical production URL generation, password-protected metadata hiding and unlock tokens, expiry before cleanup, download-limit concurrency, password-attempt rate limiting, missing collection objects, Unicode filenames, expired/revoked tombstones, guest deletion, adding files while preserving links/settings and management lifetime, empty-collection recovery, expired management tokens, upload expiry invalidating management, admin login failures, administrator creation/suspension/removal, last-super-admin protection, global file/upload/collection administration, failed storage deletion and retry, cleanup, dashboard metrics, audit records and plan management. The HTTP suite covers the public pages, GitHub support links, cleanup authorization and idempotency, upload init/complete, share pages, PDF/PNG/ZIP/Unicode downloads, expired and revoked states, password locking and unlock-token downloads, management link separation, immutable settings attempts, collection add/delete, public-link revocation, admin login, sticky admin layout classes, global listing, admin deletion, logout, removal of personal profile routes and unauthenticated access.
+The suites were executed in this environment against a local PostgreSQL 17 test database and a local S3-compatible test server (moto) using a separate `dropbin-test` bucket. The final run reported 40 passing integration tests and 13 passing HTTP tests, and the production build completed successfully. The service suite covers single and multiple uploads, collections, aborted uploads, failed-completion retry, invalid/oversized files, unique and invalid tokens, canonical production URL generation, password-protected metadata hiding, password hash compatibility, file and collection verify endpoints, unlock tokens, missing-password and exhausted-link precedence, expiry before cleanup, download-limit concurrency, password-attempt rate limiting, missing collection objects, Unicode filenames, complete expired-upload purge, failed cleanup retry and metadata preservation, guest deletion, adding files while preserving links/settings and management lifetime, empty-collection recovery, expired management tokens, upload expiry invalidating management, admin login failures, administrator creation/suspension/removal, last-super-admin protection, global file/upload/collection administration, failed storage deletion and retry, cleanup, dashboard metrics, audit records and plan management. The HTTP suite covers the public pages, GitHub support links, cleanup authorization and idempotency, upload init/complete, share pages, PDF/PNG/ZIP/Unicode downloads, expired and revoked states, file and collection password locking, exhausted protected links, generic purged-link states, unlock-token downloads, management link separation, immutable settings attempts, collection add/delete, public-link revocation, admin login, sticky admin layout classes, global listing, admin deletion, logout, removal of personal profile routes and unauthenticated access.
 
 To run the HTTP suite locally:
 

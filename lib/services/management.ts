@@ -6,7 +6,6 @@ import { validateAddition } from "@/lib/services/plans";
 import { deleteFilesByIds } from "@/lib/services/deletion";
 import { shareLinkUrl } from "@/lib/services/uploads";
 import { recordAudit } from "@/lib/services/audit";
-import { recordShareTombstone } from "@/lib/services/tombstones";
 import type { FileMetadataInput } from "@/lib/validation";
 import type { ManagedSession, UploadItem } from "@/lib/types";
 
@@ -246,22 +245,12 @@ export async function revokePublicSharing(
   context: { ipHash: string | null },
 ): Promise<{ revoked: number; session: ManagedSession }> {
   const row = await resolveManagementToken(token);
-  const links = await query<{ token: string; kind: "file" | "collection"; expires_at: Date }>(
+  const links = await query(
     `UPDATE share_links
      SET status = 'revoked', revoked_at = COALESCE(revoked_at, now())
-     WHERE upload_session_id = $1 AND status IN ('active', 'pending')
-     RETURNING token, kind, expires_at`,
+     WHERE upload_session_id = $1 AND status IN ('active', 'pending')`,
     [row.session_id],
   );
-  for (const link of links.rows) {
-    await recordShareTombstone({
-      token: link.token,
-      kind: link.kind,
-      state: "revoked",
-      revokedAt: new Date(),
-      expiredAt: link.expires_at,
-    });
-  }
   await recordAudit({
     actor: "guest",
     action: "guest.public_link_revoked",

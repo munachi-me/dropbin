@@ -23,6 +23,8 @@ import { applyStorageCors, expectedStorageCors, validateStorageCors } from "@/li
 import { appUrl } from "@/lib/env";
 import { contentDisposition } from "@/lib/storage";
 import { revokePublicSharing } from "@/lib/services/management";
+import { verifyShareEndpoint } from "@/lib/share-endpoints";
+import { hashPassword, verifyPassword } from "@/lib/crypto";
 
 const s3 = new S3Client({
   endpoint: process.env.AWS_ENDPOINT_URL_S3,
@@ -99,7 +101,7 @@ beforeAll(async () => {
   await ensureBootstrap();
   await query(
     `TRUNCATE download_events, deletion_jobs, share_links, management_tokens, files, collections,
-       upload_sessions, audit_logs, admin_sessions, cleanup_runs, contact_messages, rate_limits, share_link_tombstones
+       upload_sessions, audit_logs, admin_sessions, cleanup_runs, contact_messages, rate_limits
      RESTART IDENTITY CASCADE`,
   );
   await query("DELETE FROM admins WHERE username LIKE 'test-%'");
@@ -496,6 +498,57 @@ describe("public downloads", () => {
     ).resolves.toMatchObject({ files: [{ name: "secret.txt" }] });
   });
 
+  it("uses the correct verify endpoint for files and collections and keeps hashes compatible", async () => {
+    expect(verifyShareEndpoint("file", "abc")).toBe("/api/s/abc/verify");
+    expect(verifyShareEndpoint("collection", "abc")).toBe("/api/c/abc/verify");
+    const stored = await hashPassword("Compatible123!");
+    expect(stored.startsWith("scrypt$")).toBe(true);
+    await expect(verifyPassword("Compatible123!", stored)).resolves.toBe(true);
+    await expect(verifyPassword("wrong-password", stored)).resolves.toBe(false);
+  });
+
+  it("does not request a password for an exhausted protected link", async () => {
+    const { complete } = await makeUpload([{ name: "limit-secret.txt", body: Buffer.from("limit") }], {
+      password: "LimitSecret123!",
+      downloadLimit: 1,
+    });
+    const token = tokenFor(complete.shareLinks, "file");
+    const unlocked = await unlockShare({ token, password: "LimitSecret123!", ipHash: "limit-test" });
+    await consumeDownload({
+      token,
+      unlockToken: unlocked.unlockToken!,
+      ipHash: "limit-test",
+      userAgent: "vitest",
+    });
+    const info = await getPublicShareInfo(token);
+    expect(info).toMatchObject({ available: false, reason: "limit_reached", locked: false });
+    expect(info?.files).toEqual([]);
+    await expect(verifyShareAccess({ token, ipHash: "limit-test" })).rejects.toMatchObject({
+      status: 410,
+      code: "DOWNLOAD_LIMIT_REACHED",
+    });
+    await expect(
+      unlockShare({ token, password: "wrong-password", ipHash: "limit-test" }),
+    ).rejects.toMatchObject({ status: 410, code: "DOWNLOAD_LIMIT_REACHED" });
+  });
+
+  it("returns expiration before password state for a protected expired link", async () => {
+    const { init, complete } = await makeUpload([{ name: "expired-secret.txt", body: Buffer.from("secret") }], {
+      password: "ExpiredSecret123!",
+    });
+    const token = tokenFor(complete.shareLinks, "file");
+    await query("UPDATE files SET expires_at = now() - interval '1 minute' WHERE upload_session_id = $1", [init.uploadId]);
+    await query("UPDATE upload_sessions SET expires_at = now() - interval '1 minute' WHERE id = $1", [init.uploadId]);
+    await query("UPDATE share_links SET expires_at = now() - interval '1 minute' WHERE upload_session_id = $1", [init.uploadId]);
+    const info = await getPublicShareInfo(token);
+    expect(info).toMatchObject({ available: false, reason: "expired", locked: false });
+    expect(info?.files).toEqual([]);
+    await expect(verifyShareAccess({ token, ipHash: "expired-test" })).rejects.toMatchObject({
+      status: 410,
+      code: "LINK_EXPIRED",
+    });
+  });
+
   it("rate limits repeated bad password attempts", async () => {
     const { complete } = await makeUpload([{ name: "rate-limited.txt", body: Buffer.from("rate") }], {
       password: "RateLimit123!",
@@ -576,21 +629,20 @@ describe("download edge cases and link lifecycle", () => {
     expect(contentDisposition("unicode café 日本.txt")).toContain("filename*=UTF-8''unicode%20caf%C3%A9%20");
   });
 
-  it("reports expired and revoked links separately after their rows are removed", async () => {
-    const expired = await makeUpload([{ name: "tombstone-expired.txt", body: Buffer.from("x") }]);
+  it("does not retain tombstone state after a share row is removed", async () => {
+    const expired = await makeUpload([{ name: "purged-expired.txt", body: Buffer.from("x") }]);
     const expiredToken = tokenFor(expired.complete.shareLinks, "file");
     await query("UPDATE share_links SET expires_at = now() - interval '1 minute' WHERE token = $1", [expiredToken]);
     expect((await getPublicShareInfo(expiredToken))?.reason).toBe("expired");
     await query("DELETE FROM share_links WHERE token = $1", [expiredToken]);
-    const expiredTombstone = await getPublicShareInfo(expiredToken);
-    expect(expiredTombstone).toMatchObject({ available: false, reason: "expired" });
-    expect(expiredTombstone?.files).toEqual([]);
+    expect(await getPublicShareInfo(expiredToken)).toBeNull();
 
-    const revoked = await makeUpload([{ name: "tombstone-revoked.txt", body: Buffer.from("y") }]);
+    const revoked = await makeUpload([{ name: "purged-revoked.txt", body: Buffer.from("y") }]);
     const revokedToken = tokenFor(revoked.complete.shareLinks, "file");
     await revokePublicSharing(revoked.init.managementToken, { ipHash: "test" });
+    expect((await getPublicShareInfo(revokedToken))?.reason).toBe("revoked");
     await query("DELETE FROM share_links WHERE token = $1", [revokedToken]);
-    expect(await getPublicShareInfo(revokedToken)).toMatchObject({ available: false, reason: "revoked" });
+    expect(await getPublicShareInfo(revokedToken)).toBeNull();
   });
 
   it("does not extend management lifetime when files are added", async () => {
@@ -834,6 +886,107 @@ describe("admin platform", () => {
     expect(dashboard.cleanup.lastRunAt).not.toBeNull();
     const audit = await listAudit({ page: 1, pageSize: 10 });
     expect(audit.total).toBeGreaterThan(0);
+  });
+
+  it("purges an expired upload and every associated record after object deletion", async () => {
+    const { init, complete } = await makeUpload(
+      [
+        { name: "purge-a.txt", body: Buffer.from("purge a") },
+        { name: "purge-b.txt", body: Buffer.from("purge b") },
+      ],
+      { collectionName: "Purge collection" },
+    );
+    const token = tokenFor(complete.shareLinks, "collection");
+    await consumeDownload({ token, all: true, ipHash: "purge-test", userAgent: "vitest" });
+    const objects = await query<{ object_key: string }>(
+      "SELECT object_key FROM files WHERE upload_session_id = $1",
+      [init.uploadId],
+    );
+    await query("UPDATE files SET expires_at = now() - interval '1 minute' WHERE upload_session_id = $1", [init.uploadId]);
+    await query("UPDATE upload_sessions SET expires_at = now() - interval '1 minute' WHERE id = $1", [init.uploadId]);
+    await query("UPDATE share_links SET expires_at = now() - interval '1 minute' WHERE upload_session_id = $1", [init.uploadId]);
+
+    const summary = await runCleanup({ triggeredBy: "script" });
+    expect(summary.sessionsPurged).toBeGreaterThanOrEqual(1);
+    expect(summary.filesFailed).toBe(0);
+    expect(summary.shareLinksRemoved).toBeGreaterThanOrEqual(1);
+    expect(summary.managementTokensRemoved).toBeGreaterThanOrEqual(1);
+    expect(summary.downloadEventsRemoved).toBeGreaterThanOrEqual(1);
+
+    const session = await query("SELECT id FROM upload_sessions WHERE id = $1", [init.uploadId]);
+    expect(session.rows).toHaveLength(0);
+    for (const [table, column] of [
+      ["files", "upload_session_id"],
+      ["share_links", "upload_session_id"],
+      ["management_tokens", "upload_session_id"],
+      ["collections", "upload_session_id"],
+      ["download_events", "upload_session_id"],
+      ["deletion_jobs", "upload_session_id"],
+    ]) {
+      const remaining = await query(`SELECT count(*) FROM ${table} WHERE ${column} = $1`, [init.uploadId]);
+      expect(Number(remaining.rows[0].count), table).toBe(0);
+    }
+    for (const object of objects.rows) {
+      expect(await getStorage().headObject(object.object_key)).toBeNull();
+    }
+    expect(await getPublicShareInfo(token)).toBeNull();
+    await expect(getManagedSession(init.managementToken)).rejects.toMatchObject({ status: 404 });
+    const tombstoneTable = await query<{ name: string | null }>(
+      "SELECT to_regclass('public.share_link_tombstones')::text AS name",
+    );
+    expect(tombstoneTable.rows[0].name).toBeNull();
+
+    const secondRun = await runCleanup({ triggeredBy: "script" });
+    expect(secondRun.status).not.toBe("failed");
+    expect((await query("SELECT id FROM upload_sessions WHERE id = $1", [init.uploadId])).rows).toHaveLength(0);
+  });
+
+  it("keeps failed expired-upload deletion metadata until retry succeeds", async () => {
+    const { init, complete } = await makeUpload(
+      [
+        { name: "retry-expired-a.txt", body: Buffer.from("retry a") },
+        { name: "retry-expired-b.txt", body: Buffer.from("retry b") },
+      ],
+      { collectionName: "Retry expired collection" },
+    );
+    const token = tokenFor(complete.shareLinks, "collection");
+    await query("UPDATE files SET expires_at = now() - interval '1 minute' WHERE upload_session_id = $1", [init.uploadId]);
+    await query("UPDATE upload_sessions SET expires_at = now() - interval '1 minute' WHERE id = $1", [init.uploadId]);
+    await query("UPDATE share_links SET expires_at = now() - interval '1 minute' WHERE upload_session_id = $1", [init.uploadId]);
+
+    const original = getStorage();
+    (globalThis as unknown as { __dropbinStorage: typeof original }).__dropbinStorage = {
+      ...original,
+      deleteObject: async () => {
+        throw new Error("simulated expired storage failure");
+      },
+    };
+    try {
+      const failed = await runCleanup({ triggeredBy: "script" });
+      expect(failed.filesFailed).toBeGreaterThan(0);
+      expect((await query("SELECT id FROM upload_sessions WHERE id = $1", [init.uploadId])).rows).toHaveLength(1);
+      expect((await query("SELECT id FROM collections WHERE upload_session_id = $1", [init.uploadId])).rows).toHaveLength(1);
+      const files = await query<{ status: string }>(
+        "SELECT status FROM files WHERE upload_session_id = $1 ORDER BY created_at",
+        [init.uploadId],
+      );
+      expect(files.rows.some((row) => row.status === "deletion_failed")).toBe(true);
+      const job = await query<{ status: string; object_key: string }>(
+        "SELECT status, object_key FROM deletion_jobs WHERE upload_session_id = $1 ORDER BY created_at LIMIT 1",
+        [init.uploadId],
+      );
+      expect(job.rows[0]).toMatchObject({ status: "failed" });
+      expect(job.rows[0].object_key).toBeTruthy();
+      expect((await getPublicShareInfo(token))?.reason).toBe("expired");
+    } finally {
+      (globalThis as unknown as { __dropbinStorage: typeof original }).__dropbinStorage = original;
+    }
+
+    const retried = await runCleanup({ triggeredBy: "script" });
+    expect(retried.filesFailed).toBe(0);
+    expect((await query("SELECT id FROM upload_sessions WHERE id = $1", [init.uploadId])).rows).toHaveLength(0);
+    expect((await query("SELECT id FROM collections WHERE upload_session_id = $1", [init.uploadId])).rows).toHaveLength(0);
+    expect(await getPublicShareInfo(token)).toBeNull();
   });
 
   it("never deletes active objects and purges only old inactive metadata", async () => {

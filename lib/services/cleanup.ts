@@ -1,9 +1,8 @@
-import { getPool, query } from "@/lib/db";
+import { getPool, query, withTransaction } from "@/lib/db";
 import { Errors } from "@/lib/errors";
 import { deleteFilesByIds, retryDeletionJob } from "@/lib/services/deletion";
 import { getSettings, recordCleanupRun } from "@/lib/services/settings";
 import { recordAudit } from "@/lib/services/audit";
-import { recordShareTombstone } from "@/lib/services/tombstones";
 
 export interface CleanupSummary {
   runId: string;
@@ -15,6 +14,7 @@ export interface CleanupSummary {
   sessionsExpired: number;
   staleSessionsCleaned: number;
   sessionsPurged: number;
+  purgeFailures: number;
   managementTokensRemoved: number;
   shareLinksRemoved: number;
   downloadEventsRemoved: number;
@@ -24,6 +24,72 @@ export interface CleanupSummary {
 }
 
 const CLEANUP_LOCK_ID = 918273;
+
+interface PurgeResult {
+  files: number;
+  shareLinks: number;
+  managementTokens: number;
+  downloadEvents: number;
+  deletionJobs: number;
+  collections: number;
+}
+
+async function purgeExpiredSession(sessionId: string): Promise<PurgeResult | null> {
+  return withTransaction(async (client) => {
+    const session = await client.query<{ expires_at: Date }>(
+      "SELECT expires_at FROM upload_sessions WHERE id = $1 FOR UPDATE",
+      [sessionId],
+    );
+    if (!session.rows[0] || session.rows[0].expires_at.getTime() > Date.now()) return null;
+
+    const liveFiles = await client.query(
+      "SELECT 1 FROM files WHERE upload_session_id = $1 AND status <> 'deleted' LIMIT 1",
+      [sessionId],
+    );
+    if (liveFiles.rows.length > 0) return null;
+
+    const unresolvedJobs = await client.query(
+      `SELECT 1 FROM deletion_jobs j
+       WHERE j.status IN ('pending', 'processing', 'failed')
+         AND (j.upload_session_id = $1 OR j.file_id IN (
+           SELECT id FROM files WHERE upload_session_id = $1
+         ))
+       LIMIT 1`,
+      [sessionId],
+    );
+    if (unresolvedJobs.rows.length > 0) return null;
+
+    const events = await client.query(
+      `DELETE FROM download_events
+       WHERE upload_session_id = $1
+          OR file_id IN (SELECT id FROM files WHERE upload_session_id = $1)
+          OR share_link_id IN (SELECT id FROM share_links WHERE upload_session_id = $1)`,
+      [sessionId],
+    );
+    const jobs = await client.query(
+      `DELETE FROM deletion_jobs
+       WHERE status = 'completed'
+         AND (upload_session_id = $1 OR file_id IN (
+           SELECT id FROM files WHERE upload_session_id = $1
+         ))`,
+      [sessionId],
+    );
+    const tokens = await client.query("DELETE FROM management_tokens WHERE upload_session_id = $1", [sessionId]);
+    const links = await client.query("DELETE FROM share_links WHERE upload_session_id = $1", [sessionId]);
+    const files = await client.query("DELETE FROM files WHERE upload_session_id = $1", [sessionId]);
+    const collections = await client.query("DELETE FROM collections WHERE upload_session_id = $1", [sessionId]);
+    await client.query("DELETE FROM upload_sessions WHERE id = $1", [sessionId]);
+
+    return {
+      files: files.rowCount ?? 0,
+      shareLinks: links.rowCount ?? 0,
+      managementTokens: tokens.rowCount ?? 0,
+      downloadEvents: events.rowCount ?? 0,
+      deletionJobs: jobs.rowCount ?? 0,
+      collections: collections.rowCount ?? 0,
+    };
+  });
+}
 
 export async function runCleanup(input: {
   triggeredBy: "cron" | "admin" | "system" | "script";
@@ -51,6 +117,7 @@ export async function runCleanup(input: {
   let sessionsExpired = 0;
   let staleSessionsCleaned = 0;
   let sessionsPurged = 0;
+  let purgeFailures = 0;
   let managementTokensRemoved = 0;
   let shareLinksRemoved = 0;
   let downloadEventsRemoved = 0;
@@ -61,62 +128,58 @@ export async function runCleanup(input: {
   try {
     const settings = await getSettings();
     const batchSize = settings.cleanupBatchSize;
-    const candidates = await query<{ id: string }>(
-      `SELECT id FROM files
-       WHERE (status IN ('active', 'expired') AND expires_at <= now())
-          OR status = 'deletion_failed'
-          OR (status = 'deleting' AND updated_at < now() - interval '1 hour')
-       ORDER BY expires_at ASC
+
+    // Expiry is enforced by request-time checks too. These updates keep the
+    // stored lifecycle state aligned once the upload boundary has passed.
+    const sessions = await query(
+      `UPDATE upload_sessions SET status = 'expired'
+       WHERE status IN ('active', 'pending') AND expires_at <= now()`,
+    );
+    sessionsExpired = sessions.rowCount ?? 0;
+
+    const links = await query(
+      `UPDATE share_links sl SET status = 'expired'
+       FROM upload_sessions s
+       WHERE sl.upload_session_id = s.id
+         AND sl.status IN ('active', 'pending')
+         AND (sl.expires_at <= now() OR s.expires_at <= now())`,
+    );
+    linksExpired = links.rowCount ?? 0;
+
+    // Delete every object belonging to an expired upload, plus individually
+    // expired files and abandoned uploads. A bounded batch keeps the run safe.
+    const expired = await query<{ id: string }>(
+      `SELECT f.id
+       FROM files f
+       JOIN upload_sessions s ON s.id = f.upload_session_id
+       WHERE (
+         (s.expires_at <= now() AND f.status <> 'deleted')
+         OR (f.status IN ('active', 'expired') AND f.expires_at <= now())
+         OR f.status = 'deletion_failed'
+         OR (f.status = 'deleting' AND f.updated_at < now() - interval '1 hour')
+       )
+       ORDER BY f.expires_at ASC
        LIMIT $1`,
       [batchSize],
     );
-    filesFound = candidates.rows.length;
-    if (candidates.rows.length > 0) {
-      const results = await deleteFilesByIds({
-        fileIds: candidates.rows.map((row) => row.id),
-        reason: "expired",
-      });
-      filesDeleted = results.filter((result) => result.status === "deleted").length;
-      filesFailed = results.filter((result) => result.status === "failed").length;
-    }
-
-    // A pending row can be left behind when an upload or an add-files request is abandoned.
+    const candidateIds = new Set(expired.rows.map((row) => row.id));
     const abandoned = await query<{ id: string }>(
       `SELECT id FROM files
        WHERE status = 'pending' AND created_at < now() - interval '2 hours'
        ORDER BY created_at ASC LIMIT $1`,
       [batchSize],
     );
-    filesFound += abandoned.rows.length;
-    if (abandoned.rows.length > 0) {
+    for (const row of abandoned.rows) candidateIds.add(row.id);
+    filesFound = candidateIds.size;
+
+    if (candidateIds.size > 0) {
       const results = await deleteFilesByIds({
-        fileIds: abandoned.rows.map((row) => row.id),
-        reason: "aborted",
+        fileIds: Array.from(candidateIds),
+        reason: "expired",
       });
-      filesDeleted += results.filter((result) => result.status === "deleted").length;
-      filesFailed += results.filter((result) => result.status === "failed").length;
+      filesDeleted = results.filter((result) => result.status === "deleted").length;
+      filesFailed = results.filter((result) => result.status === "failed").length;
     }
-
-    const links = await query<{ token: string; kind: "file" | "collection"; expires_at: Date }>(
-      `UPDATE share_links SET status = 'expired'
-       WHERE status = 'active' AND expires_at <= now()
-       RETURNING token, kind, expires_at`,
-    );
-    linksExpired = links.rowCount ?? 0;
-    for (const link of links.rows) {
-      await recordShareTombstone({
-        token: link.token,
-        kind: link.kind,
-        state: "expired",
-        expiredAt: link.expires_at,
-      });
-    }
-
-    const sessions = await query(
-      `UPDATE upload_sessions SET status = 'expired'
-       WHERE status = 'active' AND expires_at <= now()`,
-    );
-    sessionsExpired = sessions.rowCount ?? 0;
 
     const stale = await query<{ id: string }>(
       `SELECT id FROM upload_sessions
@@ -127,7 +190,13 @@ export async function runCleanup(input: {
       const files = await query<{ id: string }>("SELECT id FROM files WHERE upload_session_id = $1", [
         session.id,
       ]);
-      await deleteFilesByIds({ fileIds: files.rows.map((file) => file.id), reason: "aborted" });
+      const staleIds = files.rows.map((file) => file.id).filter((id) => !candidateIds.has(id));
+      if (staleIds.length > 0) {
+        const results = await deleteFilesByIds({ fileIds: staleIds, reason: "aborted" });
+        filesFound += staleIds.length;
+        filesDeleted += results.filter((result) => result.status === "deleted").length;
+        filesFailed += results.filter((result) => result.status === "failed").length;
+      }
       await query(
         `UPDATE share_links SET status = 'revoked', revoked_at = now()
          WHERE upload_session_id = $1 AND status IN ('pending', 'active')`,
@@ -144,75 +213,67 @@ export async function runCleanup(input: {
       staleSessionsCleaned += 1;
     }
 
-    await query("DELETE FROM rate_limits WHERE reset_at < now() - interval '1 day'");
-
-    // Retention cleanup. Audit logs are intentionally not touched. File metadata is
-    // retained while a deletion job is unresolved so an administrator can retry it.
-    const tokens = await query(
-      `DELETE FROM management_tokens
-       WHERE expires_at < now() - interval '7 days'
-          OR (revoked_at IS NOT NULL AND revoked_at < now() - interval '7 days')`,
-    );
-    managementTokensRemoved = tokens.rowCount ?? 0;
-
-    const oldLinkRows = await query<{
-      token: string;
-      kind: "file" | "collection";
-      status: "revoked" | "expired";
-      expires_at: Date;
-      revoked_at: Date | null;
-    }>(
-      `SELECT token, kind, status, expires_at, revoked_at FROM share_links
-       WHERE status IN ('revoked', 'expired')
-         AND COALESCE(revoked_at, expires_at) < now() - interval '30 days'`,
-    );
-    for (const link of oldLinkRows.rows) {
-      await recordShareTombstone({
-        token: link.token,
-        kind: link.kind,
-        state: link.status,
-        expiredAt: link.expires_at,
-        revokedAt: link.revoked_at,
-      });
-    }
-    const oldLinks = await query(
-      `DELETE FROM share_links
-       WHERE status IN ('revoked', 'expired')
-         AND COALESCE(revoked_at, expires_at) < now() - interval '30 days'`,
-    );
-    shareLinksRemoved = oldLinks.rowCount ?? 0;
-
-    const oldEvents = await query(
-      "DELETE FROM download_events WHERE created_at < now() - interval '90 days'",
-    );
-    downloadEventsRemoved = oldEvents.rowCount ?? 0;
-
-    const oldJobs = await query(
-      "DELETE FROM deletion_jobs WHERE status = 'completed' AND completed_at < now() - interval '30 days'",
-    );
-    deletionJobsRemoved = oldJobs.rowCount ?? 0;
-
-    const oldRuns = await query(
-      "DELETE FROM cleanup_runs WHERE status IN ('completed', 'partial') AND started_at < now() - interval '30 days'",
-    );
-    cleanupRunsRemoved = oldRuns.rowCount ?? 0;
-
-    const purged = await query(
-      `DELETE FROM upload_sessions s
-       WHERE s.status IN ('deleted', 'expired')
-         AND COALESCE(s.deleted_at, s.expires_at) < now() - interval '30 days'
+    // Only purge an upload after every object has been confirmed deleted and
+    // no unresolved deletion job remains. Failed jobs keep their file/object
+    // key metadata for the existing retry path.
+    const purgeCandidates = await query<{ id: string }>(
+      `SELECT s.id
+       FROM upload_sessions s
+       WHERE s.expires_at <= now()
          AND NOT EXISTS (
            SELECT 1 FROM files f
            WHERE f.upload_session_id = s.id AND f.status <> 'deleted'
          )
          AND NOT EXISTS (
            SELECT 1 FROM deletion_jobs j
-           WHERE j.upload_session_id = s.id AND j.status IN ('pending', 'processing', 'failed')
-         )`,
+           WHERE j.status IN ('pending', 'processing', 'failed')
+             AND (j.upload_session_id = s.id OR j.file_id IN (
+               SELECT id FROM files WHERE upload_session_id = s.id
+             ))
+         )
+       ORDER BY s.expires_at ASC
+       LIMIT $1`,
+      [batchSize],
     );
-    sessionsPurged = purged.rowCount ?? 0;
+    for (const session of purgeCandidates.rows) {
+      try {
+        const purged = await purgeExpiredSession(session.id);
+        if (!purged) continue;
+        sessionsPurged += 1;
+        managementTokensRemoved += purged.managementTokens;
+        shareLinksRemoved += purged.shareLinks;
+        downloadEventsRemoved += purged.downloadEvents;
+        deletionJobsRemoved += purged.deletionJobs;
+      } catch (error) {
+        purgeFailures += 1;
+        console.error(
+          "[cleanup] upload purge failed",
+          session.id,
+          error instanceof Error ? error.message : error,
+        );
+      }
+    }
 
-    const status = filesFailed > 0 ? "partial" : "completed";
+    await query("DELETE FROM rate_limits WHERE reset_at < now() - interval '1 day'");
+
+    // Retention cleanup for records not owned by an expired upload. Audit logs
+    // and failed deletion jobs are intentionally preserved.
+    const oldEvents = await query(
+      "DELETE FROM download_events WHERE created_at < now() - interval '90 days'",
+    );
+    downloadEventsRemoved += oldEvents.rowCount ?? 0;
+
+    const oldJobs = await query(
+      "DELETE FROM deletion_jobs WHERE status = 'completed' AND completed_at < now() - interval '30 days'",
+    );
+    deletionJobsRemoved += oldJobs.rowCount ?? 0;
+
+    const oldRuns = await query(
+      "DELETE FROM cleanup_runs WHERE status IN ('completed', 'partial') AND started_at < now() - interval '30 days'",
+    );
+    cleanupRunsRemoved = oldRuns.rowCount ?? 0;
+
+    const status = filesFailed > 0 || purgeFailures > 0 ? "partial" : "completed";
     const finishedAt = new Date().toISOString();
     await query(
       `UPDATE cleanup_runs SET status = $2, files_found = $3, files_deleted = $4, files_failed = $5,
@@ -229,6 +290,7 @@ export async function runCleanup(input: {
           sessionsExpired,
           staleSessionsCleaned,
           sessionsPurged,
+          purgeFailures,
           managementTokensRemoved,
           shareLinksRemoved,
           downloadEventsRemoved,
@@ -259,6 +321,7 @@ export async function runCleanup(input: {
         sessionsExpired,
         staleSessionsCleaned,
         sessionsPurged,
+        purgeFailures,
         managementTokensRemoved,
         shareLinksRemoved,
         downloadEventsRemoved,
@@ -277,6 +340,7 @@ export async function runCleanup(input: {
       sessionsExpired,
       staleSessionsCleaned,
       sessionsPurged,
+      purgeFailures,
       managementTokensRemoved,
       shareLinksRemoved,
       downloadEventsRemoved,
@@ -318,6 +382,7 @@ export async function runCleanup(input: {
       sessionsExpired,
       staleSessionsCleaned,
       sessionsPurged,
+      purgeFailures,
       managementTokensRemoved,
       shareLinksRemoved,
       downloadEventsRemoved,

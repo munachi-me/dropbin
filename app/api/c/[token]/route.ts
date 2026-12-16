@@ -9,7 +9,7 @@ export async function GET(_request: Request, context: { params: Promise<{ token:
   try {
     const { token } = await context.params;
     const info = await getPublicShareInfo(token);
-    if (!info) throw Errors.notFound("This link does not exist.");
+    if (!info) throw Errors.linkNotFound();
     return Response.json(info, {
       headers: { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" },
     });

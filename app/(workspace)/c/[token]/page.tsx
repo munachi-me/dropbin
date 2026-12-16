@@ -1,6 +1,5 @@
-import { notFound } from "next/navigation";
 import { SharePage } from "@/components/share/share-page";
-import { getPublicShareInfo } from "@/lib/services/shares";
+import { getPublicShareInfo, missingPublicShareInfo } from "@/lib/services/shares";
 
 export const dynamic = "force-dynamic";
 
@@ -27,6 +26,5 @@ export default async function SharedCollectionPage({
   const { token } = await params;
   const { error } = await searchParams;
   const info = await getPublicShareInfo(token);
-  if (!info) notFound();
-  return <SharePage info={info} errorCode={error} />;
+  return <SharePage info={info ?? missingPublicShareInfo("collection", token)} errorCode={error} />;
 }

@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { buildObjectKey } from "@/lib/storage";
 import { closePool, query } from "@/lib/db";
 
@@ -266,6 +266,179 @@ run("HTTP application", () => {
     expect(right.headers.get("content-disposition")).toContain("http-secret.txt");
   });
 
+  it("verifies collection passwords and requires an unlock token for collection downloads", async () => {
+    const { complete } = await createHttpUpload(
+      [
+        { name: "collection-secret-a.txt", body: Buffer.from("a") },
+        { name: "collection-secret-b.txt", body: Buffer.from("b") },
+      ],
+      { collectionName: "Protected collection", password: "CollectionSecret123!" },
+    );
+    const token = complete.shareLinks[0].token;
+    const page = await fetch(`${BASE}/c/${token}`);
+    const html = await page.text();
+    expect(page.status).toBe(200);
+    expect(html).toContain("Password required");
+    expect(html).not.toContain("collection-secret-a.txt");
+    expect(html).not.toContain("collection-secret-b.txt");
+
+    const missing = await request(`/api/c/${token}/verify`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+    expect(missing.status).toBe(401);
+    expect(missing.data.error.code).toBe("PASSWORD_REQUIRED");
+    expect(missing.data.error.message).toBe("Enter the password to continue.");
+
+    const wrong = await request(`/api/c/${token}/verify`, {
+      method: "POST",
+      body: JSON.stringify({ password: "wrong-password" }),
+    });
+    expect(wrong.status).toBe(401);
+    expect(wrong.data.error.code).toBe("INVALID_PASSWORD");
+    expect(wrong.data.error.message).toBe("Incorrect password.");
+
+    const unlocked = await request(`/api/c/${token}/verify`, {
+      method: "POST",
+      body: JSON.stringify({ password: "CollectionSecret123!" }),
+    });
+    expect(unlocked.status).toBe(200);
+    expect(unlocked.data.unlockToken).toBeTruthy();
+    expect(unlocked.data.info.files).toHaveLength(2);
+    expect(unlocked.data.info.files.map((file: { name: string }) => file.name)).toContain("collection-secret-a.txt");
+
+    const noToken = await fetch(`${BASE}/api/c/${token}/download-all`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    expect(noToken.status).toBe(401);
+
+    const right = await fetch(`${BASE}/api/c/${token}/download-all`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ unlock: unlocked.data.unlockToken }),
+    });
+    expect(right.status).toBe(200);
+    expect(right.headers.get("content-type")).toContain("application/zip");
+    expect((await right.arrayBuffer()).byteLength).toBeGreaterThan(0);
+  });
+
+  it("returns expiration and exhausted states before asking for a password", async () => {
+    const expiredUpload = await createHttpUpload([{ name: "expired-protected.txt", body: Buffer.from("expired") }], {
+      password: "ExpiredProtected123!",
+    });
+    const expiredToken = expiredUpload.complete.shareLinks[0].token;
+    await query("UPDATE files SET expires_at = now() - interval '1 minute' WHERE upload_session_id = $1", [
+      expiredUpload.init.uploadId,
+    ]);
+    await query("UPDATE upload_sessions SET expires_at = now() - interval '1 minute' WHERE id = $1", [
+      expiredUpload.init.uploadId,
+    ]);
+    await query("UPDATE share_links SET expires_at = now() - interval '1 minute' WHERE upload_session_id = $1", [
+      expiredUpload.init.uploadId,
+    ]);
+    const expiredPage = await fetch(`${BASE}/s/${expiredToken}`);
+    const expiredHtml = await expiredPage.text();
+    expect(expiredPage.status).toBe(200);
+    expect(expiredHtml).toContain("This link has expired");
+    expect(expiredHtml).not.toContain("Password required");
+    expect(expiredHtml).not.toContain("expired-protected.txt");
+    const expiredInfo = await request(`/api/s/${expiredToken}`);
+    expect(expiredInfo.data).toMatchObject({ available: false, reason: "expired", locked: false });
+    const expiredVerify = await request(`/api/s/${expiredToken}/verify`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+    expect(expiredVerify.status).toBe(410);
+    expect(expiredVerify.data.error.code).toBe("LINK_EXPIRED");
+
+    const limitedUpload = await createHttpUpload([{ name: "limit-protected.txt", body: Buffer.from("limit") }], {
+      password: "LimitProtected123!",
+      downloadLimit: 1,
+    });
+    const limitedToken = limitedUpload.complete.shareLinks[0].token;
+    const unlocked = await request(`/api/s/${limitedToken}/verify`, {
+      method: "POST",
+      body: JSON.stringify({ password: "LimitProtected123!" }),
+    });
+    expect(unlocked.status).toBe(200);
+    const download = await fetch(`${BASE}/api/s/${limitedToken}/download`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ unlock: unlocked.data.unlockToken }),
+    });
+    expect(download.status).toBe(200);
+    await download.arrayBuffer();
+    const limitedPage = await fetch(`${BASE}/s/${limitedToken}`);
+    const limitedHtml = await limitedPage.text();
+    expect(limitedPage.status).toBe(200);
+    expect(limitedHtml).toContain("Download limit reached");
+    expect(limitedHtml).not.toContain("Password required");
+    const limitedInfo = await request(`/api/s/${limitedToken}`);
+    expect(limitedInfo.data).toMatchObject({ available: false, reason: "limit_reached", locked: false });
+    const limitedVerify = await request(`/api/s/${limitedToken}/verify`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+    expect(limitedVerify.status).toBe(410);
+    expect(limitedVerify.data.error.code).toBe("DOWNLOAD_LIMIT_REACHED");
+    expect(limitedVerify.data.error.message).toBe("This link has reached its download limit.");
+  });
+
+  it("renders the generic unavailable state after expired upload records are purged", async () => {
+    const fileUpload = await createHttpUpload([{ name: "purge-http-file.txt", body: Buffer.from("file") }]);
+    const collectionUpload = await createHttpUpload(
+      [
+        { name: "purge-http-a.txt", body: Buffer.from("a") },
+        { name: "purge-http-b.txt", body: Buffer.from("b") },
+      ],
+      { collectionName: "Purge HTTP collection" },
+    );
+    const fileToken = fileUpload.complete.shareLinks[0].token;
+    const collectionToken = collectionUpload.complete.shareLinks[0].token;
+    const fileKey = buildObjectKey(
+      fileUpload.init.uploadId,
+      fileUpload.init.files[0].id,
+      fileUpload.init.files[0].name,
+    );
+    await query("UPDATE files SET expires_at = now() - interval '1 minute' WHERE upload_session_id = ANY($1::uuid[])", [
+      [fileUpload.init.uploadId, collectionUpload.init.uploadId],
+    ]);
+    await query("UPDATE upload_sessions SET expires_at = now() - interval '1 minute' WHERE id = ANY($1::uuid[])", [
+      [fileUpload.init.uploadId, collectionUpload.init.uploadId],
+    ]);
+    await query("UPDATE share_links SET expires_at = now() - interval '1 minute' WHERE upload_session_id = ANY($1::uuid[])", [
+      [fileUpload.init.uploadId, collectionUpload.init.uploadId],
+    ]);
+    const cleanup = await request("/api/cron/cleanup", {
+      method: "POST",
+      headers: { authorization: `Bearer ${process.env.CRON_SECRET}` },
+    });
+    expect(cleanup.status).toBe(200);
+    expect(cleanup.data.sessionsPurged).toBeGreaterThanOrEqual(2);
+
+    for (const [kind, token, name] of [
+      ["s", fileToken, "purge-http-file.txt"],
+      ["c", collectionToken, "purge-http-a.txt"],
+    ]) {
+      const page = await fetch(`${BASE}/${kind}/${token}`);
+      const html = await page.text();
+      expect(page.status, kind).toBe(200);
+      expect(html, kind).toMatch(/This link has expired or doesn(?:&#x27;|')t exist\./);
+      expect(html, kind).toContain("The link may have expired, been removed, or may never have existed.");
+      expect(html, kind).not.toContain(name);
+      const api = await request(`/api/${kind}/${token}`);
+      expect(api.status, kind).toBe(404);
+      expect(api.data.error.code, kind).toBe("LINK_NOT_FOUND");
+      expect(api.data.error.message, kind).toBe("This link has expired or doesn't exist.");
+    }
+    const object = await s3
+      .send(new HeadObjectCommand({ Bucket: process.env.S3_BUCKET!, Key: fileKey }))
+      .catch(() => null);
+    expect(object).toBeNull();
+  });
+
   it("keeps the public collection link and settings while managing files over HTTP", async () => {
     const { init, complete } = await createHttpUpload(
       [
@@ -402,6 +575,13 @@ run("HTTP application", () => {
     const stats = await request("/api/admin/stats", { headers: { cookie } });
     expect(stats.status).toBe(200);
     expect(stats.data.stats.totalUploads).toBeGreaterThan(0);
+    const cleanup = await request("/api/admin/cleanup", {
+      method: "POST",
+      headers: { cookie },
+      body: JSON.stringify({ action: "run" }),
+    });
+    expect(cleanup.status).toBe(200);
+    expect(cleanup.data.status).toMatch(/^(completed|partial)$/);
 
     const target = files.data.files[0];
     const deleted = await request(`/api/admin/files/${target.id}`, { method: "DELETE", headers: { cookie } });

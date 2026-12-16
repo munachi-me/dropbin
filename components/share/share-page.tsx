@@ -5,17 +5,19 @@ import Link from "next/link";
 import { AlertCircle, Download, KeyRound, Link2, Loader2, Lock, ShieldCheck } from "lucide-react";
 import { DownloadPanel } from "@/components/share/download-panel";
 import { formatBytes, formatDate, pluralize } from "@/lib/utils";
+import { verifyShareEndpoint } from "@/lib/share-endpoints";
 import type { PublicShareInfo, PublicShareReason } from "@/lib/types";
 
 const errorMessages: Record<string, string> = {
-  PASSWORD_REQUIRED: "This link is password protected. Enter the password to download.",
-  INVALID_PASSWORD: "Incorrect password. Try again.",
+  PASSWORD_REQUIRED: "Enter the password to continue.",
+  INVALID_PASSWORD: "Incorrect password.",
   RATE_LIMITED: "Too many attempts. Wait a few minutes and try again.",
   LINK_EXPIRED: "This link has expired.",
   LINK_REVOKED: "This link has been revoked.",
   LINK_DELETED: "This link is no longer available.",
   DOWNLOAD_LIMIT_REACHED: "This link has reached its download limit.",
   GONE: "This file is no longer available.",
+  LINK_NOT_FOUND: "This link has expired or doesn't exist.",
   DOWNLOAD_FAILED: "The download could not be started. Try again.",
 };
 
@@ -30,7 +32,7 @@ const unavailableCopy: Record<PublicShareReason, { title: string; description: s
   },
   limit_reached: {
     title: "Download limit reached",
-    description: "This link has reached the number of downloads allowed by the uploader.",
+    description: "This link has reached its download limit. No more downloads are available.",
   },
   deleted: {
     title: "This link is no longer available",
@@ -40,7 +42,19 @@ const unavailableCopy: Record<PublicShareReason, { title: string; description: s
     title: "No file available",
     description: "There is no active file behind this link.",
   },
+  missing: {
+    title: "This link has expired or doesn't exist.",
+    description: "The link may have expired, been removed, or may never have existed. Ask the uploader for a new link.",
+  },
 };
+
+function verificationFallback(status: number): string {
+  if (status === 404) return "This link has expired or doesn't exist.";
+  if (status === 410) return "This link is no longer available.";
+  if (status === 429) return "Too many attempts. Wait a few minutes and try again.";
+  if (status >= 500) return "The server could not verify the password. Try again.";
+  return "The password could not be verified.";
+}
 
 function extensionLabel(name: string): string {
   const parts = name.split(".");
@@ -69,7 +83,7 @@ function LockedShare({
     }
     setPending(true);
     try {
-      const response = await fetch(`/api/${info.kind}/${info.token}/verify`, {
+      const response = await fetch(verifyShareEndpoint(info.kind, info.token), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ password }),
@@ -82,7 +96,7 @@ function LockedShare({
           }
         | null;
       if (!response.ok || !body?.info) {
-        setError(body?.error?.message ?? "The password could not be verified.");
+        setError(body?.error?.message ?? verificationFallback(response.status));
         return;
       }
       setUnlocked({ info: body.info, unlockToken: body.unlockToken ?? null });
@@ -305,9 +319,9 @@ export function SharePage({
           <AlertCircle className="mx-auto size-6 text-muted-foreground" />
           <h1 className="mt-4 text-2xl font-semibold">{copy.title}</h1>
           <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">{copy.description}</p>
-          {errorCode ? (
+          {errorCode && errorCode !== "LINK_NOT_FOUND" && errorMessages[errorCode] ? (
             <p role="alert" className="mt-4 text-sm text-destructive">
-              {errorMessages[errorCode] ?? errorMessages.DOWNLOAD_FAILED}
+              {errorMessages[errorCode]}
             </p>
           ) : null}
           <Link href="/drop" className="btn btn-secondary mt-5">Upload a new file</Link>
